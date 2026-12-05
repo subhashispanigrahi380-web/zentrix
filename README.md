@@ -1,6 +1,6 @@
 # PromptOps
 
-A lightweight, provider-agnostic AI generation and prompt management platform built with **FastAPI**, **Pydantic**, **SQLite**, **React**, and **Tailwind CSS**.
+A lightweight, provider-agnostic AI generation and prompt management platform built with **FastAPI**, **Pydantic**, **SQLite**, and a zero-build **HTML + CSS + JavaScript + React** frontend.
 
 ## Features
 
@@ -28,18 +28,17 @@ promptops-platform/
 │   ├── requirements.txt
 │   └── .env.example
 ├── frontend/
-│   ├── src/
-│   │   ├── components/
-│   │   │   ├── Dashboard.jsx
-│   │   │   ├── Playground.jsx
-│   │   │   ├── PromptRegistry.jsx
-│   │   │   └── Experiments.jsx
-│   │   ├── api.js
-│   │   ├── App.jsx
-│   │   └── main.jsx
-│   ├── .env.example
-│   ├── vercel.json
-│   └── package.json
+│   ├── components/
+│   │   ├── Dashboard.js
+│   │   ├── Playground.js
+│   │   ├── PromptRegistry.js
+│   │   └── Experiments.js
+│   ├── index.html
+│   ├── styles.css
+│   ├── config.js
+│   ├── api.js
+│   ├── app.js
+│   └── vercel.json
 └── render.yaml
 ```
 
@@ -62,15 +61,16 @@ cd backend
 pytest -v
 ```
 
-### 2. Frontend (React + Vite + Tailwind)
+### 2. Frontend (Static HTML + CSS + JS + React)
+
+No `npm install` or build step required:
 
 ```bash
 cd frontend
-npm install
-npm run dev
+python -m http.server 5173
 ```
 
-Open `http://localhost:5173`. Vite proxies `/api/*` requests to `http://127.0.0.1:8000`.
+Open `http://localhost:5173`. When running locally, the frontend automatically connects to `http://127.0.0.1:8000`.
 
 ## Deployment
 
@@ -80,6 +80,6 @@ Open `http://localhost:5173`. Vite proxies `/api/*` requests to `http://127.0.0.
 3. Set `GEMINI_API_KEY` (optional) and `CORS_ORIGINS` (your Vercel domain) in Render environment variables.
 
 ### Frontend on Vercel
-1. Import the repository in Vercel with **Root Directory** set to `frontend` and framework preset **Vite**.
-2. Set environment variable `VITE_API_URL` to your deployed Render backend URL (e.g. `https://promptops-backend.onrender.com`).
+1. Set `API_URL` in `frontend/config.js` to your Render backend URL (or paste it into the UI's **API URL** bar after deployment).
+2. Import the repository in Vercel with **Root Directory** set to `frontend` and **Framework Preset** set to **Other** (no build command needed).
 3. Deploy — `frontend/vercel.json` handles SPA rewrites automatically.

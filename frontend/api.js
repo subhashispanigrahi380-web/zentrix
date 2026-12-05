@@ -1,7 +1,32 @@
-const API_BASE = (import.meta.env.VITE_API_URL || "").replace(/\/$/, "");
+const STORAGE_KEY = "promptops_api_url";
+
+export function getApiBase() {
+  const saved = window.localStorage.getItem(STORAGE_KEY) || "";
+  if (saved.trim()) {
+    return saved.trim().replace(/\/$/, "");
+  }
+  const configured = window.PROMPTOPS_CONFIG?.API_URL || "";
+  if (configured.trim()) {
+    return configured.trim().replace(/\/$/, "");
+  }
+  if (window.location.hostname === "localhost" || window.location.hostname === "127.0.0.1") {
+    return "http://127.0.0.1:8000";
+  }
+  return "";
+}
+
+export function setSavedApiBase(url) {
+  const clean = (url || "").trim().replace(/\/$/, "");
+  if (clean) {
+    window.localStorage.setItem(STORAGE_KEY, clean);
+  } else {
+    window.localStorage.removeItem(STORAGE_KEY);
+  }
+}
 
 async function request(path, options = {}) {
-  const response = await fetch(`${API_BASE}${path}`, {
+  const base = getApiBase();
+  const response = await fetch(`${base}${path}`, {
     headers: {
       "Content-Type": "application/json",
       ...(options.headers || {}),
@@ -17,7 +42,7 @@ async function request(path, options = {}) {
         message = typeof data.detail === "string" ? data.detail : JSON.stringify(data.detail);
       }
     } catch {
-      // ignore parse failure
+      // ignore non-JSON error body
     }
     throw new Error(message);
   }
@@ -40,7 +65,8 @@ export const api = {
     }),
 
   streamGenerate: async (payload, onChunk) => {
-    const response = await fetch(`${API_BASE}/api/generate/stream`, {
+    const base = getApiBase();
+    const response = await fetch(`${base}/api/generate/stream`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(payload),
