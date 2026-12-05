@@ -11,7 +11,12 @@ from typing import Iterator
 
 def get_db_path() -> str:
     """Return the configured SQLite database file path."""
-    return os.getenv("DATABASE_PATH", "./promptops.db")
+    configured = os.getenv("DATABASE_PATH")
+    if configured:
+        return configured
+    if os.getenv("VERCEL"):
+        return "/tmp/promptops.db"
+    return "./promptops.db"
 
 
 @contextmanager

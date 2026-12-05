@@ -74,12 +74,15 @@ Open `http://localhost:5173`. When running locally, the frontend automatically c
 
 ## Deployment
 
-### Backend on Render
-1. Push this repository to GitHub.
-2. Create a new **Blueprint** or **Web Service** on Render using `render.yaml` (root directory: `backend`, start command: `uvicorn app.main:app --host 0.0.0.0 --port $PORT`).
-3. Set `GEMINI_API_KEY` (optional) and `CORS_ORIGINS` (your Vercel domain) in Render environment variables.
+### Single-Project Deployment on Vercel (Frontend + Backend)
+Both the static frontend (`frontend/`) and the FastAPI serverless backend (`api/index.py`) deploy together from the repository root via `vercel.json` and `requirements.txt`.
 
-### Frontend on Vercel
-1. Set `API_URL` in `frontend/config.js` to your Render backend URL (or paste it into the UI's **API URL** bar after deployment).
-2. Import the repository in Vercel with **Root Directory** set to `frontend` and **Framework Preset** set to **Other** (no build command needed).
-3. Deploy — `frontend/vercel.json` handles SPA rewrites automatically.
+1. Import `subhashispanigrahi380-web/zentrix` in Vercel with **Root Directory** left as `.` (repository root) and **Framework Preset** = **Other**.
+2. Add optional environment variables in Vercel Project Settings:
+   - `GEMINI_API_KEY` (leave unset to run with `MockProvider`)
+   - `GEMINI_FAST_MODEL=gemini-3.5-flash-lite`
+   - `GEMINI_QUALITY_MODEL=gemini-3.5-flash`
+3. Deploy — `/api/*` routes to `api/index.py` (FastAPI) and all UI routes serve from `frontend/` on the same domain.
+
+### Alternative: Separate Backend on Render
+You can also deploy `backend/` standalone on Render using `render.yaml` (`uvicorn app.main:app --host 0.0.0.0 --port $PORT`) and connect the frontend via `frontend/config.js` or the UI's **API URL** bar.
