@@ -5,7 +5,7 @@ A lightweight, provider-agnostic AI generation and prompt management platform bu
 ## Features
 
 - **Provider Abstraction (`backend/app/providers.py`)**: Common `BaseProvider` interface with a real `GeminiProvider` (`google-genai`) and a deterministic `MockProvider`.
-- **Rule-Based Model Router (`backend/app/services.py`)**: Routes simple tasks (`summary`, `email_draft`) to fast/low-cost models (`gemini-3.5-flash-lite` / `mock-fast`), complex tasks (`task_breakdown`, `event_plan`) to higher-quality models (`gemini-3.5-flash` / `mock-pro`), and falls back automatically to Mock on API failures.
+- **Rule-Based Model Router (`backend/app/services.py`)**: Routes simple tasks (`summary`, `email_draft`) to fast/low-cost models (`gemini-3.5-flash-lite` / `mock-fast`), complex tasks (`task_breakdown`, `event_plan`) to higher-quality models (`gemini-3.1-flash-lite` / `mock-pro`), and falls back automatically to Mock on API failures.
 - **Structured JSON Validation & Repair (`backend/app/schemas.py`)**: Validates every structured response against task-specific Pydantic schemas and runs one automatic repair pass if validation fails.
 - **Reliability & TTL Caching**: Bounded retries with backoff, configurable request timeouts, and an in-memory TTL cache with hit/miss tracking.
 - **Versioned Prompt Registry (`backend/app/prompts.py`)**: SQLite-backed prompt templates, `{{variable}}` interpolation, metadata, and full immutable version history.
@@ -81,7 +81,7 @@ Both the static frontend (`frontend/`) and the FastAPI serverless backend (`api/
 2. Add optional environment variables in Vercel Project Settings:
    - `GEMINI_API_KEY` (leave unset to run with `MockProvider`)
    - `GEMINI_FAST_MODEL=gemini-3.5-flash-lite`
-   - `GEMINI_QUALITY_MODEL=gemini-3.5-flash`
+   - `GEMINI_QUALITY_MODEL=gemini-3.1-flash-lite`
 3. Deploy — `/api/*` routes to `api/index.py` (FastAPI) and all UI routes serve from `frontend/` on the same domain.
 
 ### Alternative: Separate Backend on Render

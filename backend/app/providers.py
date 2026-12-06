@@ -17,11 +17,12 @@ from google.genai import types
 # Per-1M-token USD pricing used for cost estimation
 MODEL_PRICING_PER_1M: dict[str, tuple[float, float]] = {
     "gemini-3.5-flash-lite": (0.10, 0.40),
+    "gemini-3.1-flash-lite": (0.15, 0.60),
     "gemini-3.5-flash": (0.30, 2.50),
     "gemini-2.5-flash": (0.15, 0.60),
     "gemini-2.5-pro": (1.25, 10.00),
     "mock-fast": (0.10, 0.40),
-    "mock-pro": (0.30, 2.50),
+    "mock-pro": (0.15, 0.60),
     "mock-fallback": (0.10, 0.40),
 }
 
@@ -115,6 +116,8 @@ class GeminiProvider(BaseProvider):
         }
         if json_schema is not None:
             config_kwargs["response_mime_type"] = "application/json"
+        if "lite" not in model and "3.5" in model:
+            config_kwargs["thinking_config"] = types.ThinkingConfig(thinking_budget=0)
 
         try:
             response = self._client.models.generate_content(

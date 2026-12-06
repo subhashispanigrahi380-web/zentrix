@@ -62,7 +62,7 @@ def health_check() -> dict[str, Any]:
 def list_models() -> dict[str, Any]:
     gemini_ready = GeminiProvider().is_configured()
     fast_gemini = os.getenv("GEMINI_FAST_MODEL", "gemini-3.5-flash-lite")
-    quality_gemini = os.getenv("GEMINI_QUALITY_MODEL", "gemini-3.5-flash")
+    quality_gemini = os.getenv("GEMINI_QUALITY_MODEL", "gemini-3.1-flash-lite")
     return {
         "gemini_configured": gemini_ready,
         "task_types": [

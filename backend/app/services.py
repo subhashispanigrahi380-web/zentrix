@@ -183,7 +183,7 @@ def route_model(
     """Select (provider_name, model_name, routing_reason) using clear rules."""
     gemini_ready = gemini_provider.is_configured()
     fast_gemini = os.getenv("GEMINI_FAST_MODEL", "gemini-3.5-flash-lite")
-    quality_gemini = os.getenv("GEMINI_QUALITY_MODEL", "gemini-3.5-flash")
+    quality_gemini = os.getenv("GEMINI_QUALITY_MODEL", "gemini-3.1-flash-lite")
 
     if requested_model == "auto":
         complexity = TASK_COMPLEXITY.get(task_type, "simple")

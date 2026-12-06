@@ -14,7 +14,7 @@ services:
       - key: GEMINI_FAST_MODEL
         value: gemini-3.5-flash-lite
       - key: GEMINI_QUALITY_MODEL
-        value: gemini-3.5-flash
+        value: gemini-3.1-flash-lite
       - key: DATABASE_PATH
         value: /tmp/promptops.db
       - key: CORS_ORIGINS

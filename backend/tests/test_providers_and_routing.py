@@ -47,7 +47,7 @@ def test_rule_based_router_simple_vs_complex() -> None:
     )
     assert route_model("event_plan", "auto", configured_gemini)[:2] == (
         "gemini",
-        "gemini-3.5-flash",
+        "gemini-3.1-flash-lite",
     )
 
 
