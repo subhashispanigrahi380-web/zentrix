@@ -1,4 +1,5 @@
 import { api } from "../api.js";
+import CopyButton from "./CopyButton.js";
 
 const { useEffect, useMemo, useState } = React;
 const h = React.createElement;
@@ -434,9 +435,18 @@ export default function Playground({ prompts, modelsConfig, onGenerationComplete
                 "div",
                 { className: "form-group" },
                 h(
-                  "span",
-                  { className: "label" },
-                  `Validated JSON Response (retries: ${result.retry_count})`
+                  "div",
+                  { className: "section-header" },
+                  h(
+                    "span",
+                    { className: "label" },
+                    `Validated JSON Response (retries: ${result.retry_count})`
+                  ),
+                  h(CopyButton, {
+                    text: result.output
+                      ? JSON.stringify(result.output, null, 2)
+                      : result.raw_output,
+                  })
                 ),
                 h(
                   "pre",

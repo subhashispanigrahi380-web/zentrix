@@ -1,4 +1,5 @@
 import { api } from "../api.js";
+import CopyButton from "./CopyButton.js";
 
 const { useEffect, useMemo, useState } = React;
 const h = React.createElement;
@@ -360,7 +361,16 @@ export default function Experiments({ prompts, modelsConfig, onCompleted }) {
                             `${data.provider}/${data.model} • ${data.latency_ms} ms • $${data.estimated_cost.toFixed(6)} • ${data.input_tokens + data.output_tokens} tok`
                           )
                         ),
-                        h(ValidationPill, { status: data.validation_status })
+                        h(
+                          "div",
+                          { className: "row-actions" },
+                          h(ValidationPill, { status: data.validation_status }),
+                          h(CopyButton, {
+                            text: data.output
+                              ? JSON.stringify(data.output, null, 2)
+                              : data.raw_output,
+                          })
+                        )
                       ),
                       h(
                         "pre",
