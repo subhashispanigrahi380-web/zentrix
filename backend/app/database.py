@@ -18,7 +18,22 @@ def get_database_url(db_path: str | None = None) -> str:
     """Return PostgreSQL connection URL if configured and no explicit SQLite db_path is passed."""
     if db_path is not None:
         return ""
-    return (os.getenv("DATABASE_URL") or os.getenv("POSTGRES_URL") or "").strip()
+    for key in (
+        "DATABASE_URL",
+        "POSTGRES_URL",
+        "POSTGRES_URL_NON_POOLING",
+        "DATABASE_URL_UNPOOLED",
+        "NEON_DATABASE_URL",
+    ):
+        val = os.getenv(key, "").strip()
+        if val.startswith("postgres://") or val.startswith("postgresql://"):
+            return val
+    for key, val in os.environ.items():
+        if key.endswith(("_DATABASE_URL", "_POSTGRES_URL")):
+            clean = val.strip()
+            if clean.startswith("postgres://") or clean.startswith("postgresql://"):
+                return clean
+    return ""
 
 
 def is_postgres_enabled(db_path: str | None = None) -> bool:
