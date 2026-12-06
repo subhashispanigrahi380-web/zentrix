@@ -1,6 +1,33 @@
 # PromptOps
 
-A lightweight, provider-agnostic AI generation and prompt management platform built with **FastAPI**, **Pydantic**, **SQLite**, and a zero-build **HTML + CSS + JavaScript + React** frontend.
+A lightweight, provider-agnostic AI generation and prompt management platform built with **FastAPI**, **Pydantic**, **SQLite / PostgreSQL**, and a zero-build **HTML + CSS + JavaScript + React** frontend.
+
+## Architecture Flowchart
+
+```mermaid
+flowchart TD
+    UI["Frontend UI (Dashboard / Playground / Registry / Experiments)"] --> API["FastAPI Router (/api/* via api/index.py)"]
+    API -->|"Prompt CRUD & Versions"| REG["Prompt Registry (prompts.py)"]
+    API -->|"POST /api/generate, /api/experiments, /api/regression/run"| SVC["Orchestration Service (services.py)"]
+    SVC --> RENDER["Render Template & Variables (prompts.py)"]
+    RENDER --> CACHE{"TTL Cache Hit?"}
+    CACHE -->|"Yes"| LOG["Save Run & Return (0.5 ms, $0)"]
+    CACHE -->|"No"| ROUTER["Rule-Based Model Router (route_model)"]
+    ROUTER -->|"Simple: summary / email_draft"| FAST["gemini-3.5-flash-lite / mock-fast"]
+    ROUTER -->|"Complex: task_breakdown / event_plan"| QUAL["gemini-3.1-flash-lite / mock-pro"]
+    FAST --> RETRY["Provider Call + Retries (max_retries=2, timeout=15s)"]
+    QUAL --> RETRY
+    RETRY -->|"ProviderError after retries"| FALLBACK["Fallback to MockProvider (mock-fallback)"]
+    RETRY -->|"Success"| VAL{"Pydantic JSON Validation"}
+    FALLBACK --> VAL
+    VAL -->|"Valid"| SAVE["Persist Generation & Update Cache"]
+    VAL -->|"Invalid"| REPAIR["1-Shot Automatic JSON Repair"]
+    REPAIR -->|"Valid"| SAVE
+    REPAIR -->|"Still Invalid"| FAIL["Log validation_status=failed + Error"]
+    SAVE --> DB[("PostgreSQL (DATABASE_URL) or SQLite")]
+    FAIL --> DB
+    REG --> DB
+```
 
 ## Features
 
@@ -15,6 +42,8 @@ A lightweight, provider-agnostic AI generation and prompt management platform bu
 
 ```text
 promptops-platform/
+├── api/
+│   └── index.py
 ├── backend/
 │   ├── app/
 │   │   ├── main.py
@@ -29,6 +58,7 @@ promptops-platform/
 │   └── .env.example
 ├── frontend/
 │   ├── components/
+│   │   ├── CopyButton.js
 │   │   ├── Dashboard.js
 │   │   ├── Playground.js
 │   │   ├── PromptRegistry.js
@@ -37,9 +67,10 @@ promptops-platform/
 │   ├── styles.css
 │   ├── config.js
 │   ├── api.js
-│   ├── app.js
-│   └── vercel.json
-└── render.yaml
+│   └── app.js
+├── render.yaml
+├── requirements.txt
+└── vercel.json
 ```
 
 ## Local Development
