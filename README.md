@@ -77,11 +77,12 @@ Open `http://localhost:5173`. When running locally, the frontend automatically c
 ### Single-Project Deployment on Vercel (Frontend + Backend)
 Both the static frontend (`frontend/`) and the FastAPI serverless backend (`api/index.py`) deploy together from the repository root via `vercel.json` and `requirements.txt`.
 
-1. Import `subhashispanigrahi380-web/zentrix` in Vercel with **Root Directory** left as `.` (repository root) and **Framework Preset** = **Other**.
-2. Add optional environment variables in Vercel Project Settings:
+1. Import `subhashispanigrahi380-web/zentrix` in Vercel with **Root Directory** left as `.` (repository root) and **Application Preset** = **FastAPI**.
+2. Add environment variables in Vercel Project Settings:
    - `GEMINI_API_KEY` (leave unset to run with `MockProvider`)
    - `GEMINI_FAST_MODEL=gemini-3.5-flash-lite`
    - `GEMINI_QUALITY_MODEL=gemini-3.1-flash-lite`
+   - `DATABASE_URL` (connect a free **Neon** or **Supabase** Postgres database in Vercel **Storage** so all prompts, versions, generations, experiments, regression runs, and cache entries persist across cold starts and redeploys)
 3. Deploy — `/api/*` routes to `api/index.py` (FastAPI) and all UI routes serve from `frontend/` on the same domain.
 
 ### Alternative: Separate Backend on Render

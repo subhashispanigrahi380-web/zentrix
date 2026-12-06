@@ -3,11 +3,12 @@
 from __future__ import annotations
 
 import os
-import sqlite3
 from typing import Any
 
 from fastapi import APIRouter, HTTPException
 from fastapi.responses import StreamingResponse
+
+from app.database import DuplicateKeyError, get_storage_backend
 
 from app.prompts import (
     create_prompt,
@@ -55,6 +56,7 @@ def health_check() -> dict[str, Any]:
     return {
         "status": "ok",
         "gemini_configured": GeminiProvider().is_configured(),
+        "storage_backend": get_storage_backend(),
     }
 
 
@@ -163,7 +165,7 @@ def get_prompts() -> list[PromptResponse]:
 def create_new_prompt(payload: PromptCreate) -> PromptResponse:
     try:
         return create_prompt(payload)
-    except sqlite3.IntegrityError as exc:
+    except DuplicateKeyError as exc:
         raise HTTPException(
             status_code=409, detail=f"A prompt named '{payload.name}' already exists."
         ) from exc
@@ -181,7 +183,7 @@ def get_single_prompt(prompt_id: int) -> PromptResponse:
 def update_existing_prompt(prompt_id: int, payload: PromptUpdate) -> PromptResponse:
     try:
         updated = update_prompt(prompt_id, payload)
-    except sqlite3.IntegrityError as exc:
+    except DuplicateKeyError as exc:
         raise HTTPException(
             status_code=409, detail=f"A prompt named '{payload.name}' already exists."
         ) from exc

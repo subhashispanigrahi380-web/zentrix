@@ -92,9 +92,9 @@ function App() {
             { className: `status-pill ${health.status === "ok" ? "ok" : "offline"}` },
             h("span", { className: "status-dot" }),
             health.status === "ok"
-              ? health.gemini_configured
-                ? "Gemini + Mock Ready"
-                : "Mock Provider Active"
+              ? `${
+                  health.gemini_configured ? "Gemini + Mock Ready" : "Mock Provider Active"
+                } • ${health.storage_backend === "postgres" ? "Postgres" : "SQLite"}`
               : "API Offline"
           ),
           h(

@@ -11,7 +11,7 @@ from typing import Any
 
 from pydantic import ValidationError
 
-from app.database import get_connection
+from app.database import get_connection, is_postgres_enabled
 from app.prompts import get_prompt_version, render_template
 from app.providers import (
     BaseProvider,
@@ -101,17 +101,44 @@ REGRESSION_TEST_CASES: list[dict[str, Any]] = [
 ]
 
 
-class TTLCache:
-    """Thread-safe in-memory cache with per-entry TTL expiration."""
+def _format_ts(value: Any) -> str:
+    if hasattr(value, "strftime"):
+        return value.strftime("%Y-%m-%d %H:%M:%S")
+    return str(value)
 
-    def __init__(self, default_ttl_seconds: int = 300) -> None:
+
+class TTLCache:
+    """Thread-safe TTL cache with optional PostgreSQL persistence across serverless instances."""
+
+    def __init__(self, default_ttl_seconds: int = 300, persist_to_db: bool = False) -> None:
         self.default_ttl_seconds = default_ttl_seconds
+        self.persist_to_db = persist_to_db
         self._store: dict[str, tuple[float, dict[str, Any]]] = {}
         self._lock = threading.Lock()
         self.hits = 0
         self.misses = 0
 
+    def _use_db(self) -> bool:
+        return self.persist_to_db and is_postgres_enabled()
+
     def get(self, key: str) -> dict[str, Any] | None:
+        if self._use_db():
+            now_epoch = time.time()
+            with get_connection() as conn:
+                row = conn.execute(
+                    "SELECT value_json, expires_at FROM cache_entries WHERE cache_key = ?",
+                    (key,),
+                ).fetchone()
+                if row is None:
+                    self.misses += 1
+                    return None
+                if now_epoch >= float(row["expires_at"]):
+                    conn.execute("DELETE FROM cache_entries WHERE cache_key = ?", (key,))
+                    self.misses += 1
+                    return None
+                self.hits += 1
+                return json.loads(row["value_json"])
+
         now = time.monotonic()
         with self._lock:
             entry = self._store.get(key)
@@ -128,17 +155,48 @@ class TTLCache:
 
     def set(self, key: str, value: dict[str, Any], ttl_seconds: int | None = None) -> None:
         ttl = ttl_seconds if ttl_seconds is not None else self.default_ttl_seconds
+        if self._use_db():
+            expires_epoch = time.time() + max(1, ttl)
+            with get_connection() as conn:
+                conn.execute(
+                    """
+                    INSERT INTO cache_entries (cache_key, value_json, expires_at)
+                    VALUES (?, ?, ?)
+                    ON CONFLICT (cache_key)
+                    DO UPDATE SET value_json = EXCLUDED.value_json, expires_at = EXCLUDED.expires_at
+                    """,
+                    (key, json.dumps(value), expires_epoch),
+                )
+            return
+
         expires_at = time.monotonic() + max(1, ttl)
         with self._lock:
             self._store[key] = (expires_at, value)
 
     def clear(self) -> None:
+        if self._use_db():
+            with get_connection() as conn:
+                conn.execute("DELETE FROM cache_entries")
         with self._lock:
             self._store.clear()
             self.hits = 0
             self.misses = 0
 
     def stats(self) -> dict[str, Any]:
+        if self._use_db():
+            now_epoch = time.time()
+            with get_connection() as conn:
+                conn.execute("DELETE FROM cache_entries WHERE expires_at <= ?", (now_epoch,))
+                count = conn.execute("SELECT COUNT(*) AS cnt FROM cache_entries").fetchone()["cnt"]
+            total = self.hits + self.misses
+            return {
+                "entries": int(count),
+                "hits": self.hits,
+                "misses": self.misses,
+                "hit_rate": round((self.hits / total) * 100, 1) if total else 0.0,
+                "ttl_seconds": self.default_ttl_seconds,
+            }
+
         now = time.monotonic()
         with self._lock:
             active_keys = [k for k, (exp, _) in self._store.items() if now < exp]
@@ -155,7 +213,10 @@ class TTLCache:
             }
 
 
-response_cache = TTLCache(default_ttl_seconds=int(os.getenv("CACHE_TTL_SECONDS", "300")))
+response_cache = TTLCache(
+    default_ttl_seconds=int(os.getenv("CACHE_TTL_SECONDS", "300")),
+    persist_to_db=True,
+)
 
 
 def _build_cache_key(
@@ -337,7 +398,7 @@ def _save_generation(record: dict[str, Any], db_path: str | None = None) -> tupl
         created_at = conn.execute(
             "SELECT created_at FROM generations WHERE id = ?", (gen_id,)
         ).fetchone()["created_at"]
-        return gen_id, created_at
+        return gen_id, _format_ts(created_at)
 
 
 def generate_structured(
@@ -612,7 +673,7 @@ def get_dashboard_stats(db_path: str | None = None) -> DashboardStatsResponse:
                 output_tokens=r["output_tokens"],
                 latency_ms=r["latency_ms"],
                 estimated_cost=r["estimated_cost"],
-                created_at=r["created_at"],
+                created_at=_format_ts(r["created_at"]),
             )
             for r in rows
         ]
@@ -694,9 +755,11 @@ def run_experiment(
             ),
         )
         exp_id = int(cursor.lastrowid)
-        created_at = conn.execute(
-            "SELECT created_at FROM experiments WHERE id = ?", (exp_id,)
-        ).fetchone()["created_at"]
+        created_at = _format_ts(
+            conn.execute("SELECT created_at FROM experiments WHERE id = ?", (exp_id,)).fetchone()[
+                "created_at"
+            ]
+        )
 
     return ExperimentResponse(
         id=exp_id,
@@ -722,7 +785,7 @@ def list_experiments(db_path: str | None = None) -> list[dict[str, Any]]:
                 "instructions": r["instructions"],
                 "version_a": json.loads(r["result_a_json"]),
                 "version_b": json.loads(r["result_b_json"]),
-                "created_at": r["created_at"],
+                "created_at": _format_ts(r["created_at"]),
             }
             for r in rows
         ]
@@ -810,9 +873,11 @@ def run_regression_suite(
             ),
         )
         run_id = int(cursor.lastrowid)
-        created_at = conn.execute(
-            "SELECT created_at FROM regression_runs WHERE id = ?", (run_id,)
-        ).fetchone()["created_at"]
+        created_at = _format_ts(
+            conn.execute(
+                "SELECT created_at FROM regression_runs WHERE id = ?", (run_id,)
+            ).fetchone()["created_at"]
+        )
 
     return RegressionRunResponse(
         id=run_id,
@@ -847,7 +912,7 @@ def list_regression_runs(db_path: str | None = None) -> list[RegressionRunRespon
                 avg_latency_ms=r["avg_latency_ms"],
                 total_cost=r["total_cost"],
                 results=[RegressionCaseResult(**item) for item in json.loads(r["results_json"])],
-                created_at=r["created_at"],
+                created_at=_format_ts(r["created_at"]),
             )
             for r in rows
         ]

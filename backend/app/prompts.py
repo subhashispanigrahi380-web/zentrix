@@ -46,6 +46,12 @@ def render_template(template: str, instructions: str, variables: dict[str, str] 
     return rendered
 
 
+def _format_ts(value: Any) -> str:
+    if hasattr(value, "strftime"):
+        return value.strftime("%Y-%m-%d %H:%M:%S")
+    return str(value)
+
+
 def _row_to_version(row: Any) -> PromptVersionResponse:
     return PromptVersionResponse(
         id=row["id"],
@@ -55,7 +61,7 @@ def _row_to_version(row: Any) -> PromptVersionResponse:
         variables=json.loads(row["variables_json"]),
         metadata=json.loads(row["metadata_json"]),
         change_note=row["change_note"],
-        created_at=row["created_at"],
+        created_at=_format_ts(row["created_at"]),
     )
 
 
@@ -95,8 +101,8 @@ def list_prompts(db_path: str | None = None) -> list[PromptResponse]:
                     latest_version_id=latest.id,
                     variables=latest.variables,
                     template=latest.template,
-                    created_at=p["created_at"],
-                    updated_at=p["updated_at"],
+                    created_at=_format_ts(p["created_at"]),
+                    updated_at=_format_ts(p["updated_at"]),
                     versions=versions,
                 )
             )
@@ -125,8 +131,8 @@ def get_prompt(prompt_id: int, db_path: str | None = None) -> PromptResponse | N
             latest_version_id=latest.id,
             variables=latest.variables,
             template=latest.template,
-            created_at=p["created_at"],
-            updated_at=p["updated_at"],
+            created_at=_format_ts(p["created_at"]),
+            updated_at=_format_ts(p["updated_at"]),
             versions=versions,
         )
 
@@ -155,7 +161,7 @@ def get_prompt_version(version_id: int, db_path: str | None = None) -> dict[str,
             "variables": json.loads(row["variables_json"]),
             "metadata": json.loads(row["metadata_json"]),
             "change_note": row["change_note"],
-            "created_at": row["created_at"],
+            "created_at": _format_ts(row["created_at"]),
         }
 
 

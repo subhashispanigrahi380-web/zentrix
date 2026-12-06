@@ -112,3 +112,30 @@ def test_ttl_cache_hits_misses_and_expiration(test_db: str) -> None:
 
     third = generate_structured(req, db_path=test_db, cache=local_cache)
     assert third.cache_hit is False
+
+
+def test_postgres_sql_translation_and_storage_detection(monkeypatch) -> None:
+    from datetime import datetime
+    from app.database import _PostgresConnectionWrapper, get_storage_backend
+    from app.services import _format_ts
+
+    monkeypatch.delenv("DATABASE_URL", raising=False)
+    monkeypatch.delenv("POSTGRES_URL", raising=False)
+    assert get_storage_backend() == "sqlite"
+
+    monkeypatch.setenv("DATABASE_URL", "postgresql://user:pass@host/db?sslmode=require")
+    assert get_storage_backend() == "postgres"
+
+    sql, needs_ret = _PostgresConnectionWrapper._translate_sql(
+        "INSERT INTO prompts (name) VALUES (?)"
+    )
+    assert sql == "INSERT INTO prompts (name) VALUES (%s) RETURNING id"
+    assert needs_ret is True
+
+    update_sql, needs_upd_ret = _PostgresConnectionWrapper._translate_sql(
+        "UPDATE prompts SET updated_at = datetime('now') WHERE id = ?"
+    )
+    assert update_sql == "UPDATE prompts SET updated_at = CURRENT_TIMESTAMP WHERE id = %s"
+    assert needs_upd_ret is False
+
+    assert _format_ts(datetime(2026, 12, 6, 8, 0, 0)) == "2026-12-06 08:00:00"
