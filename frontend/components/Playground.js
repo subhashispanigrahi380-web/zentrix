@@ -1,5 +1,6 @@
 import { api } from "../api.js";
 import CopyButton from "./CopyButton.js";
+import { IconCode, IconPlay, IconRefresh } from "./Icons.js";
 
 const { useEffect, useMemo, useState } = React;
 const h = React.createElement;
@@ -132,334 +133,349 @@ export default function Playground({ prompts, modelsConfig, onGenerationComplete
 
   const handleClearCache = async () => {
     await api.clearCache();
-    setCacheNotice("In-memory TTL cache cleared.");
+    setCacheNotice("In-memory / persistent TTL cache cleared.");
   };
 
   const activeVariables = selectedVersion?.variables || [];
+  const formattedOutput = result
+    ? result.output
+      ? JSON.stringify(result.output, null, 2)
+      : result.raw_output
+    : "";
 
   return h(
     "div",
-    { className: "split-12" },
+    { className: "stack-lg" },
     h(
-      "form",
-      { onSubmit: handleGenerate, className: "card card-pad stack" },
+      "div",
+      { className: "page-header" },
       h(
         "div",
-        { className: "section-header" },
-        h("h2", { className: "card-title" }, "Generation Playground"),
+        null,
+        h("h2", { className: "page-title" }, "Generation Playground"),
         h(
-          "button",
-          {
-            type: "button",
-            className: "link-btn",
-            onClick: () =>
-              setInstructions(SAMPLE_INSTRUCTIONS[taskType] || SAMPLE_INSTRUCTIONS.summary),
-          },
-          "Load sample brief"
+          "p",
+          { className: "page-subtitle" },
+          "Execute structured prompts with rule-based model routing, Pydantic validation, and TTL caching."
         )
       ),
       h(
-        "div",
-        { className: "grid-2" },
-        h(
-          "div",
-          { className: "form-group" },
-          h("label", { className: "label" }, "Task Type"),
-          h(
-            "select",
-            {
-              className: "select",
-              value: taskType,
-              onChange: (e) => setTaskType(e.target.value),
-            },
-            (modelsConfig.task_types || []).map((t) =>
-              h("option", { key: t.id, value: t.id }, `${t.label} (${t.complexity})`)
-            )
-          )
-        ),
-        h(
-          "div",
-          { className: "form-group" },
-          h("label", { className: "label" }, "Model / Router"),
-          h(
-            "select",
-            {
-              className: "select",
-              value: model,
-              onChange: (e) => setModel(e.target.value),
-            },
-            (modelsConfig.models || []).map((m) =>
-              h(
-                "option",
-                { key: m.id, value: m.id },
-                `${m.label}${!m.available && m.provider === "gemini" ? " (falls back to mock)" : ""}`
-              )
-            )
-          )
-        )
-      ),
-      h(
-        "div",
-        { className: "grid-2" },
-        h(
-          "div",
-          { className: "form-group" },
-          h("label", { className: "label" }, "Prompt Template"),
-          h(
-            "select",
-            {
-              className: "select",
-              value: selectedPromptId,
-              onChange: (e) => handlePromptChange(e.target.value),
-            },
-            h("option", { value: "" }, "Direct Prompt (no template)"),
-            prompts.map((p) => h("option", { key: p.id, value: p.id }, p.name))
-          )
-        ),
-        h(
-          "div",
-          { className: "form-group" },
-          h("label", { className: "label" }, "Prompt Version"),
-          h(
-            "select",
-            {
-              className: "select",
-              value: selectedVersionId,
-              disabled: !selectedPrompt,
-              onChange: (e) => setSelectedVersionId(e.target.value),
-            },
-            !selectedPrompt
-              ? h("option", { value: "" }, "N/A")
-              : selectedPrompt.versions.map((v) =>
-                  h(
-                    "option",
-                    { key: v.id, value: v.id },
-                    `v${v.version} — ${v.change_note.slice(0, 32)}`
-                  )
-                )
-          )
-        )
-      ),
-      activeVariables.length > 0
-        ? h(
-            "div",
-            { className: "muted-box stack" },
-            h("span", { className: "label" }, "Template Variables"),
-            h(
-              "div",
-              { className: "grid-2" },
-              activeVariables.map((varName) =>
-                h(
-                  "div",
-                  { key: varName, className: "form-group" },
-                  h("label", { className: "mono" }, `{{${varName}}}`),
-                  h("input", {
-                    type: "text",
-                    className: "input",
-                    value: variables[varName] || "",
-                    placeholder: `Enter ${varName}`,
-                    onChange: (e) =>
-                      setVariables((prev) => ({ ...prev, [varName]: e.target.value })),
-                  })
-                )
-              )
-            )
-          )
-        : null,
-      h(
-        "div",
-        { className: "form-group" },
-        h("label", { className: "label" }, "User Instructions"),
-        h("textarea", {
-          rows: 5,
-          required: true,
-          className: "textarea",
-          value: instructions,
-          placeholder: "Paste messy notes, an event brief, or instructions...",
-          onChange: (e) => setInstructions(e.target.value),
-        })
-      ),
-      h(
-        "div",
-        { className: "section-header" },
-        h(
-          "label",
-          { className: "row-actions metric-sub" },
-          h("input", {
-            type: "checkbox",
-            checked: useCache,
-            onChange: (e) => setUseCache(e.target.checked),
-          }),
-          "Enable in-memory TTL cache"
-        ),
-        h(
-          "button",
-          { type: "button", className: "link-btn", onClick: handleClearCache },
-          "Clear cache"
-        )
-      ),
-      cacheNotice ? h("div", { className: "alert success" }, cacheNotice) : null,
-      error ? h("div", { className: "alert error" }, error) : null,
-      h(
-        "div",
-        { className: "row-actions" },
-        h(
-          "button",
-          {
-            type: "submit",
-            className: "btn btn-primary",
-            disabled: loading || streaming,
-          },
-          loading ? "Generating..." : "Generate"
-        ),
-        h(
-          "button",
-          {
-            type: "button",
-            className: "btn btn-secondary",
-            disabled: loading || streaming || !instructions.trim(),
-            onClick: handleStreamPreview,
-          },
-          streaming ? "Streaming..." : "Stream Text"
-        ),
-        h(
-          "button",
-          {
-            type: "button",
-            className: "link-btn",
-            style: { marginLeft: "auto" },
-            onClick: () => setShowSchema((prev) => !prev),
-          },
-          showSchema ? "Hide JSON Schema" : "View JSON Schema"
-        )
+        "button",
+        {
+          type: "button",
+          className: "btn btn-secondary btn-sm",
+          onClick: () => setShowSchema((prev) => !prev),
+        },
+        h(IconCode, { size: 13 }),
+        showSchema ? "Hide JSON Schema" : "Inspect JSON Schema"
       )
     ),
     h(
       "div",
-      { className: "stack" },
-      showSchema && schemaPreview
-        ? h(
-            "div",
-            { className: "muted-box stack" },
-            h("span", { className: "metric-label" }, `Expected Pydantic Schema (${taskType})`),
-            h("pre", { className: "code-box" }, JSON.stringify(schemaPreview, null, 2))
-          )
-        : null,
-      streamText
-        ? h(
-            "div",
-            { className: "card card-pad stack" },
-            h(
-              "div",
-              { className: "section-header" },
-              h("h3", { className: "card-title" }, "Streaming Text Output"),
-              h("span", { className: "metric-sub" }, "Plain text stream")
-            ),
-            h("pre", { className: "code-box" }, streamText)
-          )
-        : null,
+      { className: "playground-grid" },
       h(
-        "div",
-        { className: "card card-pad stack" },
+        "form",
+        { onSubmit: handleGenerate, className: "panel" },
         h(
           "div",
-          { className: "section-header" },
+          { className: "panel-header" },
+          h("h3", { className: "panel-title" }, "Configuration"),
+          h(
+            "button",
+            {
+              type: "button",
+              className: "btn btn-ghost",
+              onClick: () =>
+                setInstructions(SAMPLE_INSTRUCTIONS[taskType] || SAMPLE_INSTRUCTIONS.summary),
+            },
+            "Load sample brief"
+          )
+        ),
+        h(
+          "div",
+          { className: "panel-pad stack-md" },
           h(
             "div",
-            null,
-            h("h3", { className: "card-title" }, "Structured Output"),
+            { className: "grid-2" },
             h(
-              "p",
-              { className: "section-subtitle" },
-              result
-                ? result.routing_reason
-                : "Run Generate to validate JSON output against Pydantic."
+              "div",
+              { className: "field" },
+              h("label", { className: "field-label" }, "Task Type"),
+              h(
+                "select",
+                {
+                  className: "select",
+                  value: taskType,
+                  onChange: (e) => setTaskType(e.target.value),
+                },
+                (modelsConfig.task_types || []).map((t) =>
+                  h("option", { key: t.id, value: t.id }, `${t.label} (${t.complexity})`)
+                )
+              )
+            ),
+            h(
+              "div",
+              { className: "field" },
+              h("label", { className: "field-label" }, "Model / Router"),
+              h(
+                "select",
+                {
+                  className: "select",
+                  value: model,
+                  onChange: (e) => setModel(e.target.value),
+                },
+                (modelsConfig.models || []).map((m) =>
+                  h(
+                    "option",
+                    { key: m.id, value: m.id },
+                    `${m.label}${!m.available && m.provider === "gemini" ? " (fallback)" : ""}`
+                  )
+                )
+              )
             )
+          ),
+          h(
+            "div",
+            { className: "grid-2" },
+            h(
+              "div",
+              { className: "field" },
+              h("label", { className: "field-label" }, "Prompt Template"),
+              h(
+                "select",
+                {
+                  className: "select",
+                  value: selectedPromptId,
+                  onChange: (e) => handlePromptChange(e.target.value),
+                },
+                h("option", { value: "" }, "Direct Prompt (no template)"),
+                prompts.map((p) => h("option", { key: p.id, value: p.id }, p.name))
+              )
+            ),
+            h(
+              "div",
+              { className: "field" },
+              h("label", { className: "field-label" }, "Prompt Version"),
+              h(
+                "select",
+                {
+                  className: "select",
+                  value: selectedVersionId,
+                  disabled: !selectedPrompt,
+                  onChange: (e) => setSelectedVersionId(e.target.value),
+                },
+                !selectedPrompt
+                  ? h("option", { value: "" }, "N/A")
+                  : selectedPrompt.versions.map((v) =>
+                      h(
+                        "option",
+                        { key: v.id, value: v.id },
+                        `v${v.version} — ${v.change_note.slice(0, 28)}`
+                      )
+                    )
+              )
+            )
+          ),
+          activeVariables.length > 0
+            ? h(
+                "div",
+                { className: "inset-box stack-sm" },
+                h("span", { className: "kpi-label" }, "Template Variables"),
+                h(
+                  "div",
+                  { className: "grid-2" },
+                  activeVariables.map((varName) =>
+                    h(
+                      "div",
+                      { key: varName, className: "field" },
+                      h("label", { className: "mono", style: { fontSize: "11px" } }, `{{${varName}}}`),
+                      h("input", {
+                        type: "text",
+                        className: "input",
+                        value: variables[varName] || "",
+                        placeholder: `Enter ${varName}`,
+                        onChange: (e) =>
+                          setVariables((prev) => ({ ...prev, [varName]: e.target.value })),
+                      })
+                    )
+                  )
+                )
+              )
+            : null,
+          h(
+            "div",
+            { className: "field" },
+            h("label", { className: "field-label" }, "User Instructions"),
+            h("textarea", {
+              rows: 5,
+              required: true,
+              className: "textarea",
+              value: instructions,
+              placeholder: "Paste messy notes, an event brief, or instructions...",
+              onChange: (e) => setInstructions(e.target.value),
+            })
+          ),
+          h(
+            "div",
+            { className: "row-between" },
+            h(
+              "label",
+              { className: "row", style: { fontSize: "12px", color: "var(--text-muted)", cursor: "pointer" } },
+              h("input", {
+                type: "checkbox",
+                checked: useCache,
+                onChange: (e) => setUseCache(e.target.checked),
+              }),
+              "Use TTL cache"
+            ),
+            h(
+              "button",
+              { type: "button", className: "btn btn-ghost", onClick: handleClearCache },
+              h(IconRefresh, { size: 12 }),
+              "Clear cache"
+            )
+          ),
+          cacheNotice ? h("div", { className: "alert success" }, cacheNotice) : null,
+          error ? h("div", { className: "alert error" }, error) : null,
+          h(
+            "div",
+            { className: "row" },
+            h(
+              "button",
+              {
+                type: "submit",
+                className: "btn btn-primary",
+                disabled: loading || streaming,
+                style: { flex: 1 },
+              },
+              h(IconPlay, { size: 13 }),
+              loading ? "Generating..." : "Generate"
+            ),
+            h(
+              "button",
+              {
+                type: "button",
+                className: "btn btn-secondary",
+                disabled: loading || streaming || !instructions.trim(),
+                onClick: handleStreamPreview,
+              },
+              streaming ? "Streaming..." : "Stream Text"
+            )
+          )
+        )
+      ),
+      h(
+        "div",
+        { className: "stack-md" },
+        showSchema && schemaPreview
+          ? h(
+              "div",
+              { className: "panel" },
+              h(
+                "div",
+                { className: "panel-header" },
+                h("h3", { className: "panel-title" }, `Expected JSON Schema · ${taskType}`),
+                h(CopyButton, { text: JSON.stringify(schemaPreview, null, 2), label: "Copy Schema" })
+              ),
+              h(
+                "div",
+                { className: "panel-pad" },
+                h("pre", { className: "code-block" }, JSON.stringify(schemaPreview, null, 2))
+              )
+            )
+          : null,
+        streamText
+          ? h(
+              "div",
+              { className: "panel" },
+              h(
+                "div",
+                { className: "panel-header" },
+                h("h3", { className: "panel-title" }, "Streaming Preview"),
+                h("span", { className: "panel-meta" }, "Plain-text stream")
+              ),
+              h(
+                "div",
+                { className: "panel-pad" },
+                h("pre", { className: "code-block" }, streamText)
+              )
+            )
+          : null,
+        h(
+          "div",
+          { className: "panel" },
+          h(
+            "div",
+            { className: "panel-header" },
+            h("h3", { className: "panel-title" }, "Structured Output"),
+            result
+              ? h(
+                  "div",
+                  { className: "row" },
+                  h(
+                    "span",
+                    { className: `badge ${result.validation_status}` },
+                    h("span", { className: "badge-dot" }),
+                    `JSON ${result.validation_status}`
+                  ),
+                  result.cache_hit ? h("span", { className: "tag" }, "cache hit") : null,
+                  result.fallback_used ? h("span", { className: "tag amber" }, "mock fallback") : null,
+                  h(CopyButton, { text: formattedOutput })
+                )
+              : h("span", { className: "panel-meta" }, "Awaiting run")
           ),
           result
             ? h(
                 "div",
-                { className: "row-actions" },
-                h(
-                  "span",
-                  { className: `badge ${result.validation_status}` },
-                  `JSON: ${result.validation_status}`
-                ),
-                result.cache_hit ? h("span", { className: "badge" }, "Cache Hit") : null,
-                result.fallback_used
-                  ? h("span", { className: "badge repaired" }, "Mock Fallback")
-                  : null
-              )
-            : null
-        ),
-        result
-          ? h(
-              "div",
-              { className: "stack" },
-              h(
-                "div",
-                { className: "grid-4" },
+                { className: "panel-pad stack-md" },
                 h(
                   "div",
-                  { className: "mini-stat" },
-                  h("p", { className: "mini-stat-label" }, "Provider / Model"),
-                  h("p", { className: "mini-stat-value" }, `${result.provider}/${result.model}`)
-                ),
-                h(
-                  "div",
-                  { className: "mini-stat" },
-                  h("p", { className: "mini-stat-label" }, "Tokens (In / Out)"),
+                  { className: "telemetry-strip" },
                   h(
-                    "p",
-                    { className: "mini-stat-value" },
-                    `${result.input_tokens} / ${result.output_tokens} (${result.input_tokens + result.output_tokens})`
+                    "div",
+                    { className: "telemetry-cell" },
+                    h("p", { className: "telemetry-label" }, "Provider / Model"),
+                    h("p", { className: "telemetry-value" }, `${result.provider}/${result.model}`)
+                  ),
+                  h(
+                    "div",
+                    { className: "telemetry-cell" },
+                    h("p", { className: "telemetry-label" }, "Tokens (In / Out)"),
+                    h(
+                      "p",
+                      { className: "telemetry-value" },
+                      `${result.input_tokens} / ${result.output_tokens} (${result.input_tokens + result.output_tokens})`
+                    )
+                  ),
+                  h(
+                    "div",
+                    { className: "telemetry-cell" },
+                    h("p", { className: "telemetry-label" }, "Latency"),
+                    h("p", { className: "telemetry-value" }, `${result.latency_ms} ms`)
+                  ),
+                  h(
+                    "div",
+                    { className: "telemetry-cell" },
+                    h("p", { className: "telemetry-label" }, "Estimated Cost"),
+                    h("p", { className: "telemetry-value" }, `$${result.estimated_cost.toFixed(6)}`)
                   )
                 ),
                 h(
                   "div",
-                  { className: "mini-stat" },
-                  h("p", { className: "mini-stat-label" }, "Latency"),
-                  h("p", { className: "mini-stat-value" }, `${result.latency_ms} ms`)
+                  { className: "routing-note" },
+                  `${result.routing_reason} · retries: ${result.retry_count}`
                 ),
-                h(
-                  "div",
-                  { className: "mini-stat" },
-                  h("p", { className: "mini-stat-label" }, "Estimated Cost"),
-                  h("p", { className: "mini-stat-value" }, `$${result.estimated_cost.toFixed(6)}`)
-                )
-              ),
-              result.validation_error
-                ? h("div", { className: "alert error" }, result.validation_error)
-                : null,
-              h(
-                "div",
-                { className: "form-group" },
-                h(
-                  "div",
-                  { className: "section-header" },
-                  h(
-                    "span",
-                    { className: "label" },
-                    `Validated JSON Response (retries: ${result.retry_count})`
-                  ),
-                  h(CopyButton, {
-                    text: result.output
-                      ? JSON.stringify(result.output, null, 2)
-                      : result.raw_output,
-                  })
-                ),
-                h(
-                  "pre",
-                  { className: "code-box" },
-                  result.output ? JSON.stringify(result.output, null, 2) : result.raw_output
-                )
+                result.validation_error
+                  ? h("div", { className: "alert error" }, result.validation_error)
+                  : null,
+                h("pre", { className: "code-block" }, formattedOutput)
               )
-            )
-          : h(
-              "div",
-              { className: "empty-state" },
-              "Select a task type, model, and prompt version on the left, then click Generate."
-            )
+            : h(
+                "div",
+                { className: "empty-state" },
+                "Configure your task, model, and prompt template on the left, then click Generate."
+              )
+        )
       )
     )
   );

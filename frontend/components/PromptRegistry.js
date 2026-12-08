@@ -1,4 +1,5 @@
 import { api } from "../api.js";
+import { IconPlus } from "./Icons.js";
 
 const { useEffect, useMemo, useState } = React;
 const h = React.createElement;
@@ -17,6 +18,7 @@ function detectTemplateVariables(template) {
 export default function PromptRegistry({ prompts, taskTypes, onPromptsChanged }) {
   const [selectedId, setSelectedId] = useState(null);
   const [creating, setCreating] = useState(false);
+  const [searchQuery, setSearchQuery] = useState("");
 
   const [newName, setNewName] = useState("");
   const [newDescription, setNewDescription] = useState("");
@@ -38,6 +40,17 @@ export default function PromptRegistry({ prompts, taskTypes, onPromptsChanged })
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
+
+  const filteredPrompts = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    if (!q) return prompts;
+    return prompts.filter(
+      (p) =>
+        p.name.toLowerCase().includes(q) ||
+        p.task_type.toLowerCase().includes(q) ||
+        (p.description || "").toLowerCase().includes(q)
+    );
+  }, [prompts, searchQuery]);
 
   const selectedPrompt = useMemo(
     () => prompts.find((p) => p.id === selectedId) || prompts[0] || null,
@@ -129,7 +142,7 @@ export default function PromptRegistry({ prompts, taskTypes, onPromptsChanged })
       });
       await onPromptsChanged();
       setChangeNote("");
-      setMessage(`Saved new version v${updated.latest_version}.`);
+      setMessage(`Published version v${updated.latest_version}.`);
     } catch (err) {
       setError(err.message);
     } finally {
@@ -142,392 +155,442 @@ export default function PromptRegistry({ prompts, taskTypes, onPromptsChanged })
 
   return h(
     "div",
-    { className: "registry-split" },
+    { className: "stack-lg" },
     h(
       "div",
-      { className: "card card-pad stack" },
+      { className: "page-header" },
       h(
         "div",
-        { className: "section-header" },
-        h("h2", { className: "card-title" }, `Prompts (${prompts.length})`),
+        null,
+        h("h2", { className: "page-title" }, "Prompt Registry"),
         h(
-          "button",
-          {
-            type: "button",
-            className: "btn btn-primary btn-sm",
-            onClick: () => {
-              setCreating(true);
-              setError("");
-              setMessage("");
-            },
-          },
-          "+ New Prompt"
+          "p",
+          { className: "page-subtitle" },
+          "Author reusable templates, track immutable versions, and manage dynamic variables."
         )
       ),
       h(
-        "div",
-        { className: "prompt-list" },
-        prompts.map((p) => {
-          const active = !creating && selectedPrompt?.id === p.id;
-          return h(
-            "button",
-            {
-              key: p.id,
-              type: "button",
-              className: `prompt-item ${active ? "active" : ""}`,
-              onClick: () => {
-                setCreating(false);
-                setSelectedId(p.id);
-                setMessage("");
-                setError("");
-              },
-            },
-            h(
-              "div",
-              { className: "prompt-item-top" },
-              h("span", null, p.name),
-              h("span", { className: "mono" }, `v${p.latest_version}`)
-            ),
-            h(
-              "div",
-              { className: "prompt-item-meta" },
-              `${p.task_type} • ${(p.variables || []).length} vars`
-            )
-          );
-        })
+        "button",
+        {
+          type: "button",
+          className: "btn btn-primary",
+          onClick: () => {
+            setCreating(true);
+            setError("");
+            setMessage("");
+          },
+        },
+        h(IconPlus, { size: 14 }),
+        "New Prompt"
       )
     ),
     h(
       "div",
-      { className: "stack" },
-      message ? h("div", { className: "alert success" }, message) : null,
-      error ? h("div", { className: "alert error" }, error) : null,
-      creating
-        ? h(
-            "form",
-            { onSubmit: handleCreatePrompt, className: "card card-pad stack" },
-            h(
-              "div",
-              { className: "section-header" },
-              h("h3", { className: "card-title" }, "Create New Prompt"),
-              h(
-                "button",
-                {
-                  type: "button",
-                  className: "link-btn",
-                  onClick: () => setCreating(false),
-                },
-                "Cancel"
-              )
-            ),
-            h(
-              "div",
-              { className: "grid-2" },
-              h(
-                "div",
-                { className: "form-group" },
-                h("label", { className: "label" }, "Prompt Name"),
-                h("input", {
-                  type: "text",
-                  required: true,
-                  className: "input",
-                  value: newName,
-                  placeholder: "e.g. Incident Summary Formatter",
-                  onChange: (e) => setNewName(e.target.value),
-                })
-              ),
-              h(
-                "div",
-                { className: "form-group" },
-                h("label", { className: "label" }, "Task Type"),
-                h(
-                  "select",
+      { className: "registry-grid" },
+      h(
+        "div",
+        { className: "panel" },
+        h(
+          "div",
+          { className: "panel-header" },
+          h("h3", { className: "panel-title" }, `Templates (${prompts.length})`)
+        ),
+        h(
+          "div",
+          { style: { padding: "10px 12px", borderBottom: "1px solid var(--border)" } },
+          h("input", {
+            type: "search",
+            className: "input",
+            placeholder: "Filter prompts...",
+            value: searchQuery,
+            onChange: (e) => setSearchQuery(e.target.value),
+          })
+        ),
+        h(
+          "div",
+          { className: "directory-list" },
+          filteredPrompts.length === 0
+            ? h("div", { className: "empty-state", style: { padding: "24px 12px" } }, "No matching prompts")
+            : filteredPrompts.map((p) => {
+                const active = !creating && selectedPrompt?.id === p.id;
+                return h(
+                  "button",
                   {
-                    className: "select",
-                    value: newTaskType,
-                    onChange: (e) => setNewTaskType(e.target.value),
+                    key: p.id,
+                    type: "button",
+                    className: `directory-item ${active ? "active" : ""}`,
+                    onClick: () => {
+                      setCreating(false);
+                      setSelectedId(p.id);
+                      setMessage("");
+                      setError("");
+                    },
                   },
-                  (taskTypes || []).map((t) => h("option", { key: t.id, value: t.id }, t.label))
-                )
-              )
-            ),
-            h(
-              "div",
-              { className: "form-group" },
-              h("label", { className: "label" }, "Description"),
-              h("input", {
-                type: "text",
-                className: "input",
-                value: newDescription,
-                placeholder: "What this prompt is used for",
-                onChange: (e) => setNewDescription(e.target.value),
+                  h(
+                    "div",
+                    { className: "directory-item-title" },
+                    h("span", null, p.name),
+                    h("span", { className: "tag mono" }, `v${p.latest_version}`)
+                  ),
+                  h(
+                    "div",
+                    { className: "directory-item-sub" },
+                    `${p.task_type} · ${(p.variables || []).length} vars`
+                  )
+                );
               })
-            ),
-            h(
-              "div",
-              { className: "form-group" },
-              h("label", { className: "label" }, "Template (use {{variable}} and {{instructions}})"),
-              h("textarea", {
-                rows: 5,
-                required: true,
-                className: "textarea mono-input",
-                value: newTemplate,
-                onChange: (e) => setNewTemplate(e.target.value),
-              }),
-              h(
-                "span",
-                { className: "metric-sub" },
-                `Detected variables: ${detectedNewVars.length ? detectedNewVars.join(", ") : "None"}`
-              )
-            ),
-            h(
-              "div",
-              { className: "grid-2" },
+        )
+      ),
+      h(
+        "div",
+        { className: "stack-md" },
+        message ? h("div", { className: "alert success" }, message) : null,
+        error ? h("div", { className: "alert error" }, error) : null,
+        creating
+          ? h(
+              "form",
+              { onSubmit: handleCreatePrompt, className: "panel" },
               h(
                 "div",
-                { className: "form-group" },
-                h("label", { className: "label" }, "Additional Variables (comma-separated)"),
-                h("input", {
-                  type: "text",
-                  className: "input",
-                  value: newExtraVars,
-                  placeholder: "audience, tone",
-                  onChange: (e) => setNewExtraVars(e.target.value),
-                })
+                { className: "panel-header" },
+                h("h3", { className: "panel-title" }, "Create New Prompt"),
+                h(
+                  "button",
+                  {
+                    type: "button",
+                    className: "btn btn-ghost",
+                    onClick: () => setCreating(false),
+                  },
+                  "Cancel"
+                )
               ),
               h(
                 "div",
-                { className: "form-group" },
-                h("label", { className: "label" }, "Change Note"),
-                h("input", {
-                  type: "text",
-                  className: "input",
-                  value: newChangeNote,
-                  onChange: (e) => setNewChangeNote(e.target.value),
-                })
-              )
-            ),
-            h(
-              "div",
-              null,
-              h(
-                "button",
-                { type: "submit", className: "btn btn-primary", disabled: busy },
-                busy ? "Saving..." : "Create Prompt"
+                { className: "panel-pad stack-md" },
+                h(
+                  "div",
+                  { className: "grid-2" },
+                  h(
+                    "div",
+                    { className: "field" },
+                    h("label", { className: "field-label" }, "Prompt Name"),
+                    h("input", {
+                      type: "text",
+                      required: true,
+                      className: "input",
+                      value: newName,
+                      placeholder: "e.g. Incident Summary Formatter",
+                      onChange: (e) => setNewName(e.target.value),
+                    })
+                  ),
+                  h(
+                    "div",
+                    { className: "field" },
+                    h("label", { className: "field-label" }, "Task Type"),
+                    h(
+                      "select",
+                      {
+                        className: "select",
+                        value: newTaskType,
+                        onChange: (e) => setNewTaskType(e.target.value),
+                      },
+                      (taskTypes || []).map((t) => h("option", { key: t.id, value: t.id }, t.label))
+                    )
+                  )
+                ),
+                h(
+                  "div",
+                  { className: "field" },
+                  h("label", { className: "field-label" }, "Description"),
+                  h("input", {
+                    type: "text",
+                    className: "input",
+                    value: newDescription,
+                    placeholder: "What this prompt is used for",
+                    onChange: (e) => setNewDescription(e.target.value),
+                  })
+                ),
+                h(
+                  "div",
+                  { className: "field" },
+                  h("label", { className: "field-label" }, "Template (use {{variable}} and {{instructions}})"),
+                  h("textarea", {
+                    rows: 5,
+                    required: true,
+                    className: "textarea mono-input",
+                    value: newTemplate,
+                    onChange: (e) => setNewTemplate(e.target.value),
+                  }),
+                  h(
+                    "span",
+                    { className: "panel-meta" },
+                    `Detected variables: ${detectedNewVars.length ? detectedNewVars.join(", ") : "None"}`
+                  )
+                ),
+                h(
+                  "div",
+                  { className: "grid-2" },
+                  h(
+                    "div",
+                    { className: "field" },
+                    h("label", { className: "field-label" }, "Additional Variables (comma-separated)"),
+                    h("input", {
+                      type: "text",
+                      className: "input",
+                      value: newExtraVars,
+                      placeholder: "audience, tone",
+                      onChange: (e) => setNewExtraVars(e.target.value),
+                    })
+                  ),
+                  h(
+                    "div",
+                    { className: "field" },
+                    h("label", { className: "field-label" }, "Change Note"),
+                    h("input", {
+                      type: "text",
+                      className: "input",
+                      value: newChangeNote,
+                      onChange: (e) => setNewChangeNote(e.target.value),
+                    })
+                  )
+                ),
+                h(
+                  "div",
+                  { className: "row" },
+                  h(
+                    "button",
+                    { type: "submit", className: "btn btn-primary", disabled: busy },
+                    busy ? "Creating..." : "Create Prompt"
+                  )
+                )
               )
             )
-          )
-        : selectedPrompt
-        ? h(
-            "div",
-            { className: "stack" },
-            h(
-              "form",
-              { onSubmit: handleSaveMetadata, className: "card card-pad stack" },
-              h(
-                "div",
-                { className: "section-header" },
-                h(
-                  "h3",
-                  { className: "card-title" },
-                  `Prompt Details (Latest: v${selectedPrompt.latest_version})`
-                ),
-                h(
-                  "button",
-                  { type: "submit", className: "btn btn-secondary btn-sm", disabled: busy },
-                  "Save Metadata"
-                )
-              ),
-              h(
-                "div",
-                { className: "grid-3" },
-                h(
-                  "div",
-                  { className: "form-group" },
-                  h("label", { className: "label" }, "Name"),
-                  h("input", {
-                    type: "text",
-                    className: "input",
-                    value: editName,
-                    onChange: (e) => setEditName(e.target.value),
-                  })
-                ),
-                h(
-                  "div",
-                  { className: "form-group" },
-                  h("label", { className: "label" }, "Task Type"),
-                  h(
-                    "select",
-                    {
-                      className: "select",
-                      value: editTaskType,
-                      onChange: (e) => setEditTaskType(e.target.value),
-                    },
-                    (taskTypes || []).map((t) => h("option", { key: t.id, value: t.id }, t.label))
-                  )
-                ),
-                h(
-                  "div",
-                  { className: "form-group" },
-                  h("label", { className: "label" }, "Description"),
-                  h("input", {
-                    type: "text",
-                    className: "input",
-                    value: editDescription,
-                    onChange: (e) => setEditDescription(e.target.value),
-                  })
-                )
-              )
-            ),
-            h(
-              "form",
-              { onSubmit: handleSaveNewVersion, className: "card card-pad stack" },
-              h(
-                "div",
-                { className: "section-header" },
-                h(
-                  "h3",
-                  { className: "card-title" },
-                  `Edit Template & Publish Version v${selectedPrompt.latest_version + 1}`
-                ),
-                h(
-                  "div",
-                  { className: "row-actions" },
-                  detectedEditVars.map((v) =>
-                    h("span", { key: v, className: "badge mono" }, `{{${v}}}`)
-                  )
-                )
-              ),
-              h("textarea", {
-                rows: 6,
-                required: true,
-                className: "textarea mono-input",
-                value: editTemplate,
-                onChange: (e) => setEditTemplate(e.target.value),
-              }),
-              h(
-                "div",
-                { className: "grid-2" },
-                h(
-                  "div",
-                  { className: "form-group" },
-                  h("label", { className: "label" }, "Managed Variables (comma-separated)"),
-                  h("input", {
-                    type: "text",
-                    className: "input",
-                    value: editExtraVars,
-                    onChange: (e) => setEditExtraVars(e.target.value),
-                  })
-                ),
-                h(
-                  "div",
-                  { className: "form-group" },
-                  h("label", { className: "label" }, "Version Change Note"),
-                  h("input", {
-                    type: "text",
-                    required: true,
-                    className: "input",
-                    value: changeNote,
-                    placeholder: "Describe what changed in this version",
-                    onChange: (e) => setChangeNote(e.target.value),
-                  })
-                )
-              ),
-              h(
-                "div",
-                null,
-                h(
-                  "button",
-                  { type: "submit", className: "btn btn-primary", disabled: busy },
-                  busy
-                    ? "Publishing..."
-                    : `Save New Version (v${selectedPrompt.latest_version + 1})`
-                )
-              )
-            ),
-            h(
+          : selectedPrompt
+          ? h(
               "div",
-              { className: "card" },
+              { className: "stack-md" },
               h(
-                "div",
-                { className: "card-header" },
-                h("h3", { className: "card-title" }, "Version History")
-              ),
-              h(
-                "div",
-                { className: "table-wrap" },
+                "form",
+                { onSubmit: handleSaveMetadata, className: "panel" },
                 h(
-                  "table",
-                  null,
+                  "div",
+                  { className: "panel-header" },
                   h(
-                    "thead",
-                    null,
+                    "h3",
+                    { className: "panel-title" },
+                    `${selectedPrompt.name}`,
+                    h("span", { className: "tag mono" }, `v${selectedPrompt.latest_version}`)
+                  ),
+                  h(
+                    "button",
+                    { type: "submit", className: "btn btn-secondary btn-sm", disabled: busy },
+                    "Save Metadata"
+                  )
+                ),
+                h(
+                  "div",
+                  { className: "panel-pad grid-3" },
+                  h(
+                    "div",
+                    { className: "field" },
+                    h("label", { className: "field-label" }, "Name"),
+                    h("input", {
+                      type: "text",
+                      className: "input",
+                      value: editName,
+                      onChange: (e) => setEditName(e.target.value),
+                    })
+                  ),
+                  h(
+                    "div",
+                    { className: "field" },
+                    h("label", { className: "field-label" }, "Task Type"),
                     h(
-                      "tr",
-                      null,
-                      h("th", null, "Version"),
-                      h("th", null, "Change Note"),
-                      h("th", null, "Variables"),
-                      h("th", null, "Created"),
-                      h("th", null, "Action")
+                      "select",
+                      {
+                        className: "select",
+                        value: editTaskType,
+                        onChange: (e) => setEditTaskType(e.target.value),
+                      },
+                      (taskTypes || []).map((t) => h("option", { key: t.id, value: t.id }, t.label))
                     )
                   ),
                   h(
-                    "tbody",
+                    "div",
+                    { className: "field" },
+                    h("label", { className: "field-label" }, "Description"),
+                    h("input", {
+                      type: "text",
+                      className: "input",
+                      value: editDescription,
+                      onChange: (e) => setEditDescription(e.target.value),
+                    })
+                  )
+                )
+              ),
+              h(
+                "form",
+                { onSubmit: handleSaveNewVersion, className: "panel" },
+                h(
+                  "div",
+                  { className: "panel-header" },
+                  h(
+                    "h3",
+                    { className: "panel-title" },
+                    `Template Editor · Publish v${selectedPrompt.latest_version + 1}`
+                  ),
+                  h(
+                    "div",
+                    { className: "row" },
+                    detectedEditVars.map((v) =>
+                      h("span", { key: v, className: "tag mono" }, `{{${v}}}`)
+                    )
+                  )
+                ),
+                h(
+                  "div",
+                  { className: "panel-pad stack-md" },
+                  h("textarea", {
+                    rows: 6,
+                    required: true,
+                    className: "textarea mono-input",
+                    value: editTemplate,
+                    onChange: (e) => setEditTemplate(e.target.value),
+                  }),
+                  h(
+                    "div",
+                    { className: "grid-2" },
+                    h(
+                      "div",
+                      { className: "field" },
+                      h("label", { className: "field-label" }, "Managed Variables (comma-separated)"),
+                      h("input", {
+                        type: "text",
+                        className: "input",
+                        value: editExtraVars,
+                        onChange: (e) => setEditExtraVars(e.target.value),
+                      })
+                    ),
+                    h(
+                      "div",
+                      { className: "field" },
+                      h("label", { className: "field-label" }, "Version Change Note"),
+                      h("input", {
+                        type: "text",
+                        required: true,
+                        className: "input",
+                        value: changeNote,
+                        placeholder: "Describe what changed in this version",
+                        onChange: (e) => setChangeNote(e.target.value),
+                      })
+                    )
+                  ),
+                  h(
+                    "div",
                     null,
-                    selectedPrompt.versions.map((v) =>
+                    h(
+                      "button",
+                      { type: "submit", className: "btn btn-primary", disabled: busy },
+                      busy
+                        ? "Publishing..."
+                        : `Publish Version v${selectedPrompt.latest_version + 1}`
+                    )
+                  )
+                )
+              ),
+              h(
+                "div",
+                { className: "panel" },
+                h(
+                  "div",
+                  { className: "panel-header" },
+                  h("h3", { className: "panel-title" }, "Version History"),
+                  h(
+                    "span",
+                    { className: "panel-meta" },
+                    `${selectedPrompt.versions.length} versions`
+                  )
+                ),
+                h(
+                  "div",
+                  { className: "table-wrap" },
+                  h(
+                    "table",
+                    null,
+                    h(
+                      "thead",
+                      null,
                       h(
                         "tr",
-                        { key: v.id },
-                        h("td", { className: "mono" }, h("strong", null, `v${v.version}`)),
-                        h("td", null, v.change_note),
+                        null,
+                        h("th", null, "Version"),
+                        h("th", null, "Change Note"),
+                        h("th", null, "Variables"),
+                        h("th", null, "Created"),
+                        h("th", null, "Action")
+                      )
+                    ),
+                    h(
+                      "tbody",
+                      null,
+                      selectedPrompt.versions.map((v) =>
                         h(
-                          "td",
-                          { className: "mono" },
-                          v.variables.length ? v.variables.join(", ") : "—"
-                        ),
-                        h("td", { className: "metric-sub" }, v.created_at),
-                        h(
-                          "td",
-                          null,
+                          "tr",
+                          { key: v.id },
                           h(
-                            "button",
-                            {
-                              type: "button",
-                              className: "link-btn",
-                              onClick: () => {
-                                setInspectedVersion(v);
-                                setEditTemplate(v.template);
-                                setEditExtraVars(v.variables.join(", "));
+                            "td",
+                            { className: "mono" },
+                            h("span", { className: "tag mono" }, `v${v.version}`)
+                          ),
+                          h("td", null, v.change_note),
+                          h(
+                            "td",
+                            { className: "mono" },
+                            v.variables.length ? v.variables.join(", ") : "—"
+                          ),
+                          h("td", { className: "mono panel-meta" }, v.created_at),
+                          h(
+                            "td",
+                            null,
+                            h(
+                              "button",
+                              {
+                                type: "button",
+                                className: "btn btn-secondary btn-sm",
+                                onClick: () => {
+                                  setInspectedVersion(v);
+                                  setEditTemplate(v.template);
+                                  setEditExtraVars(v.variables.join(", "));
+                                },
                               },
-                            },
-                            "View / Load"
+                              "Load"
+                            )
                           )
                         )
                       )
                     )
                   )
-                )
-              ),
-              inspectedVersion
-                ? h(
-                    "div",
-                    { className: "muted-box", style: { margin: "12px" } },
-                    h(
-                      "p",
-                      { className: "label", style: { marginBottom: "8px" } },
-                      `Inspecting v${inspectedVersion.version} Template Snapshot`
-                    ),
-                    h("pre", { className: "code-box" }, inspectedVersion.template)
-                  )
-                : null
+                ),
+                inspectedVersion
+                  ? h(
+                      "div",
+                      { className: "panel-pad", style: { borderTop: "1px solid var(--border)" } },
+                      h(
+                        "p",
+                        { className: "field-label", style: { marginBottom: "8px" } },
+                        `Snapshot · v${inspectedVersion.version}`
+                      ),
+                      h("pre", { className: "code-block" }, inspectedVersion.template)
+                    )
+                  : null
+              )
             )
-          )
-        : h(
-            "div",
-            { className: "card empty-state" },
-            "No prompts found. Click + New Prompt to create your first template."
-          )
+          : h(
+              "div",
+              { className: "panel empty-state" },
+              "No prompts found. Click New Prompt to create your first template."
+            )
+      )
     )
   );
 }

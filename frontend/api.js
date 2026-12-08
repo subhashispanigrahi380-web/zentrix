@@ -9,7 +9,10 @@ export function getApiBase() {
   if (configured.trim()) {
     return configured.trim().replace(/\/$/, "");
   }
-  if (window.location.hostname === "localhost" || window.location.hostname === "127.0.0.1") {
+  if (
+    (window.location.hostname === "localhost" || window.location.hostname === "127.0.0.1") &&
+    ["5173", "3000", "5500", "8080"].includes(window.location.port)
+  ) {
     return "http://127.0.0.1:8000";
   }
   return "";

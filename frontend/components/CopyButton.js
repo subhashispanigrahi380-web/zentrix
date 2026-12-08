@@ -1,3 +1,5 @@
+import { IconCheck, IconCopy } from "./Icons.js";
+
 const { useState } = React;
 const h = React.createElement;
 
@@ -35,6 +37,7 @@ export default function CopyButton({ text, label = "Copy JSON" }) {
       onClick: handleCopy,
       disabled: !text,
     },
-    copied ? "Copied!" : label
+    copied ? h(IconCheck, { size: 13 }) : h(IconCopy, { size: 13 }),
+    copied ? "Copied" : label
   );
 }

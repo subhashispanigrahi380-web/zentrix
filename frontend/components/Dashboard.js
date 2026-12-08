@@ -1,13 +1,26 @@
 import { api } from "../api.js";
+import {
+  IconClock,
+  IconDollar,
+  IconPlay,
+  IconRefresh,
+  IconShieldCheck,
+  IconZap,
+} from "./Icons.js";
 
 const { useEffect, useState } = React;
 const h = React.createElement;
 
 function StatusBadge({ status }) {
-  return h("span", { className: `badge ${status || ""}` }, status);
+  return h(
+    "span",
+    { className: `badge ${status || ""}` },
+    h("span", { className: "badge-dot" }),
+    status
+  );
 }
 
-export default function Dashboard({ onNavigate }) {
+export default function Dashboard({ onNavigate, storageBackend }) {
   const [stats, setStats] = useState(null);
   const [cacheStats, setCacheStats] = useState(null);
   const [loading, setLoading] = useState(true);
@@ -32,66 +45,63 @@ export default function Dashboard({ onNavigate }) {
   }, []);
 
   if (loading && !stats) {
-    return h("p", { className: "section-subtitle" }, "Loading dashboard metrics...");
+    return h("p", { className: "page-subtitle" }, "Loading operations telemetry...");
   }
 
   if (error && !stats) {
     return h("div", { className: "alert error" }, error);
   }
 
-  const cards = [
+  const metrics = [
     {
       label: "Total Generations",
       value: stats?.total_generations ?? 0,
-      subtext: `Cache hit rate: ${stats?.cache_hit_rate ?? 0}%`,
+      subtext: `Cache hit rate ${stats?.cache_hit_rate ?? 0}%`,
+      icon: IconZap,
     },
     {
-      label: "Successful Generations",
+      label: "Successful Runs",
       value: stats?.successful_generations ?? 0,
       subtext: `${stats?.success_rate ?? 0}% schema valid`,
+      icon: IconShieldCheck,
     },
     {
       label: "Average Latency",
       value: `${stats?.average_latency_ms ?? 0} ms`,
-      subtext: "Includes retries & repair when triggered",
+      subtext: "End-to-end execution",
+      icon: IconClock,
     },
     {
-      label: "Estimated API Cost",
+      label: "Estimated Cost",
       value: `$${(stats?.total_estimated_cost ?? 0).toFixed(6)}`,
       subtext: cacheStats
-        ? `Cache: ${cacheStats.entries} entries (${cacheStats.hits} hits / ${cacheStats.misses} misses)`
+        ? `${cacheStats.entries} cached (${cacheStats.hits}H / ${cacheStats.misses}M)`
         : "USD estimate",
+      icon: IconDollar,
     },
   ];
 
+  const storageLabel = storageBackend === "postgres" ? "PostgreSQL" : "SQLite";
+
   return h(
     "div",
-    { className: "stack" },
+    { className: "stack-lg" },
     h(
       "div",
-      { className: "section-header" },
+      { className: "page-header" },
       h(
         "div",
         null,
-        h("h2", { className: "section-title" }, "Operations Overview"),
+        h("h2", { className: "page-title" }, "Operations Overview"),
         h(
           "p",
-          { className: "section-subtitle" },
-          "Live generation volume, schema reliability, latency, and estimated cost."
+          { className: "page-subtitle" },
+          "Live generation volume, schema reliability, latency, and estimated API cost."
         )
       ),
       h(
         "div",
-        { className: "row-actions" },
-        h(
-          "button",
-          {
-            type: "button",
-            className: "btn btn-primary",
-            onClick: () => onNavigate("playground"),
-          },
-          "Open Playground"
-        ),
+        { className: "row" },
         h(
           "button",
           {
@@ -99,37 +109,62 @@ export default function Dashboard({ onNavigate }) {
             className: "btn btn-secondary",
             onClick: loadDashboard,
           },
-          "Refresh"
+          h(IconRefresh, { size: 13 }),
+          loading ? "Refreshing..." : "Refresh"
+        ),
+        h(
+          "button",
+          {
+            type: "button",
+            className: "btn btn-primary",
+            onClick: () => onNavigate("playground"),
+          },
+          h(IconPlay, { size: 13 }),
+          "New Generation"
         )
       )
     ),
     h(
       "div",
-      { className: "grid-4" },
-      cards.map((card) =>
+      { className: "kpi-strip" },
+      metrics.map((m) =>
         h(
           "div",
-          { key: card.label, className: "card card-pad" },
-          h("p", { className: "metric-label" }, card.label),
-          h("p", { className: "metric-value" }, card.value),
-          h("p", { className: "metric-sub" }, card.subtext)
+          { key: m.label, className: "kpi-cell" },
+          h(
+            "div",
+            { className: "kpi-head" },
+            h("span", { className: "kpi-label" }, m.label),
+            h(m.icon, { size: 14 })
+          ),
+          h("p", { className: "kpi-value" }, m.value),
+          h("p", { className: "kpi-sub" }, m.subtext)
         )
       )
     ),
     h(
       "div",
-      { className: "card" },
+      { className: "panel" },
       h(
         "div",
-        { className: "card-header" },
-        h("h3", { className: "card-title" }, "Recent Activity"),
-        h("span", { className: "metric-sub" }, "Latest 12 runs stored in SQLite")
+        { className: "panel-header" },
+        h("h3", { className: "panel-title" }, "Recent Activity"),
+        h("span", { className: "panel-meta" }, `Latest 12 runs · ${storageLabel}`)
       ),
       !stats?.recent_activity?.length
         ? h(
             "div",
             { className: "empty-state" },
-            "No generations recorded yet. Run a prompt in the Playground or Experiments tab to populate metrics."
+            h("span", null, "No generations recorded yet."),
+            h(
+              "button",
+              {
+                type: "button",
+                className: "btn btn-secondary btn-sm",
+                onClick: () => onNavigate("playground"),
+              },
+              "Run your first prompt in Playground"
+            )
           )
         : h(
             "div",
@@ -145,10 +180,10 @@ export default function Dashboard({ onNavigate }) {
                   null,
                   h("th", null, "Prompt"),
                   h("th", null, "Task"),
-                  h("th", null, "Provider / Model"),
-                  h("th", null, "Tokens"),
-                  h("th", null, "Latency"),
-                  h("th", null, "Cost"),
+                  h("th", null, "Model"),
+                  h("th", { className: "num-col" }, "Tokens"),
+                  h("th", { className: "num-col" }, "Latency"),
+                  h("th", { className: "num-col" }, "Cost"),
                   h("th", null, "Status")
                 )
               ),
@@ -162,24 +197,26 @@ export default function Dashboard({ onNavigate }) {
                     h(
                       "td",
                       null,
-                      h("strong", null, item.prompt_name),
+                      h("span", { style: { fontWeight: 500, color: "var(--text)" } }, item.prompt_name),
                       item.prompt_version
-                        ? h("span", { className: "metric-sub" }, ` v${item.prompt_version}`)
+                        ? h("span", { className: "tag", style: { marginLeft: "6px" } }, `v${item.prompt_version}`)
                         : null
                     ),
-                    h("td", null, item.task_type),
+                    h("td", { className: "mono" }, item.task_type),
                     h(
                       "td",
                       { className: "mono" },
-                      `${item.provider}/${item.model}`,
-                      item.fallback_used
-                        ? h("span", { className: "tag amber" }, "fallback")
-                        : null,
-                      item.cache_hit ? h("span", { className: "tag" }, "cached") : null
+                      h(
+                        "div",
+                        { className: "row", style: { gap: "6px" } },
+                        h("span", null, `${item.provider}/${item.model}`),
+                        item.fallback_used ? h("span", { className: "tag amber" }, "fallback") : null,
+                        item.cache_hit ? h("span", { className: "tag" }, "cached") : null
+                      )
                     ),
-                    h("td", { className: "mono" }, item.input_tokens + item.output_tokens),
-                    h("td", { className: "mono" }, `${item.latency_ms} ms`),
-                    h("td", { className: "mono" }, `$${item.estimated_cost.toFixed(6)}`),
+                    h("td", { className: "mono num-col" }, item.input_tokens + item.output_tokens),
+                    h("td", { className: "mono num-col" }, `${item.latency_ms} ms`),
+                    h("td", { className: "mono num-col" }, `$${item.estimated_cost.toFixed(6)}`),
                     h("td", null, h(StatusBadge, { status: item.validation_status }))
                   )
                 )
