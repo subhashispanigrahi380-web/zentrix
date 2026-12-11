@@ -237,6 +237,45 @@ def init_db(db_path: str | None = None) -> None:
                 expires_at DOUBLE PRECISION NOT NULL
             )
             """,
+            """
+            CREATE TABLE IF NOT EXISTS benchmark_runs (
+                id SERIAL PRIMARY KEY,
+                name TEXT NOT NULL,
+                mode TEXT NOT NULL,
+                provider_mode TEXT NOT NULL,
+                requested_requests INTEGER NOT NULL,
+                non_routed_model TEXT NOT NULL,
+                use_cache INTEGER NOT NULL DEFAULT 0,
+                routed_summary_json TEXT,
+                non_routed_summary_json TEXT,
+                comparison_json TEXT,
+                created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
+            )
+            """,
+            """
+            CREATE TABLE IF NOT EXISTS benchmark_results (
+                id SERIAL PRIMARY KEY,
+                benchmark_run_id INTEGER NOT NULL REFERENCES benchmark_runs(id) ON DELETE CASCADE,
+                request_index INTEGER NOT NULL,
+                routing_enabled INTEGER NOT NULL,
+                case_id TEXT NOT NULL,
+                task_type TEXT NOT NULL,
+                provider TEXT NOT NULL,
+                model TEXT NOT NULL,
+                is_mock_measurement INTEGER NOT NULL DEFAULT 1,
+                validation_status TEXT NOT NULL,
+                validation_error TEXT,
+                repaired INTEGER NOT NULL DEFAULT 0,
+                retry_count INTEGER NOT NULL DEFAULT 0,
+                fallback_used INTEGER NOT NULL DEFAULT 0,
+                cache_hit INTEGER NOT NULL DEFAULT 0,
+                input_tokens INTEGER NOT NULL DEFAULT 0,
+                output_tokens INTEGER NOT NULL DEFAULT 0,
+                latency_ms DOUBLE PRECISION NOT NULL DEFAULT 0.0,
+                estimated_cost DOUBLE PRECISION NOT NULL DEFAULT 0.0,
+                created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
+            )
+            """,
         ]
         with get_connection(db_path) as conn:
             for stmt in statements:
@@ -329,6 +368,44 @@ def init_db(db_path: str | None = None) -> None:
                 cache_key TEXT PRIMARY KEY,
                 value_json TEXT NOT NULL,
                 expires_at REAL NOT NULL
+            );
+
+            CREATE TABLE IF NOT EXISTS benchmark_runs (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                name TEXT NOT NULL,
+                mode TEXT NOT NULL,
+                provider_mode TEXT NOT NULL,
+                requested_requests INTEGER NOT NULL,
+                non_routed_model TEXT NOT NULL,
+                use_cache INTEGER NOT NULL DEFAULT 0,
+                routed_summary_json TEXT,
+                non_routed_summary_json TEXT,
+                comparison_json TEXT,
+                created_at TEXT NOT NULL DEFAULT (datetime('now'))
+            );
+
+            CREATE TABLE IF NOT EXISTS benchmark_results (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                benchmark_run_id INTEGER NOT NULL,
+                request_index INTEGER NOT NULL,
+                routing_enabled INTEGER NOT NULL,
+                case_id TEXT NOT NULL,
+                task_type TEXT NOT NULL,
+                provider TEXT NOT NULL,
+                model TEXT NOT NULL,
+                is_mock_measurement INTEGER NOT NULL DEFAULT 1,
+                validation_status TEXT NOT NULL,
+                validation_error TEXT,
+                repaired INTEGER NOT NULL DEFAULT 0,
+                retry_count INTEGER NOT NULL DEFAULT 0,
+                fallback_used INTEGER NOT NULL DEFAULT 0,
+                cache_hit INTEGER NOT NULL DEFAULT 0,
+                input_tokens INTEGER NOT NULL DEFAULT 0,
+                output_tokens INTEGER NOT NULL DEFAULT 0,
+                latency_ms REAL NOT NULL DEFAULT 0.0,
+                estimated_cost REAL NOT NULL DEFAULT 0.0,
+                created_at TEXT NOT NULL DEFAULT (datetime('now')),
+                FOREIGN KEY (benchmark_run_id) REFERENCES benchmark_runs(id) ON DELETE CASCADE
             );
             """
         )

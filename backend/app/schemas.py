@@ -270,3 +270,119 @@ class DashboardStatsResponse(BaseModel):
     cache_hit_rate: float
     gemini_configured: bool
     recent_activity: list[DashboardActivityItem]
+
+
+# ---------------------------------------------------------------------------
+# Benchmarking Schemas
+# ---------------------------------------------------------------------------
+
+
+class BenchmarkStartRequest(BaseModel):
+    name: str = Field(default="Routing Benchmark", min_length=1, max_length=120)
+    num_requests: int = Field(default=10, ge=1, le=100)
+    routing_mode: Literal["compare", "routed", "non_routed"] = "compare"
+    provider_mode: Literal["auto", "mock", "gemini"] = "mock"
+    non_routed_model: str | None = None
+    prompt_version_id: int | None = None
+    use_cache: bool = False
+
+
+class BenchmarkRequestResult(BaseModel):
+    id: int
+    benchmark_run_id: int
+    request_index: int
+    routing_enabled: bool
+    case_id: str
+    task_type: str
+    provider: str
+    model: str
+    is_mock_measurement: bool
+    validation_status: str
+    validation_error: str | None = None
+    repaired: bool = False
+    retry_count: int = 0
+    fallback_used: bool = False
+    cache_hit: bool = False
+    input_tokens: int = 0
+    output_tokens: int = 0
+    latency_ms: float = 0.0
+    estimated_cost: float = 0.0
+    created_at: str
+
+
+class BenchmarkModeMetrics(BaseModel):
+    routing_enabled: bool
+    total_requests: int
+    valid_count: int
+    repaired_count: int
+    failed_count: int
+    validation_success_rate: float
+    avg_latency_ms: float
+    p50_latency_ms: float
+    p95_latency_ms: float
+    total_input_tokens: int
+    total_output_tokens: int
+    total_tokens: int
+    total_estimated_cost: float
+    cache_hit_count: int
+    cache_hit_rate: float
+    fallback_count: int
+    fallback_rate: float
+    retry_count: int
+    total_retries: int
+    retry_rate: float
+    gemini_requests: int
+    mock_requests: int
+    measurement_source: Literal["gemini", "mock", "mixed"]
+
+
+class BenchmarkComparison(BaseModel):
+    avg_latency_diff_ms: float
+    p50_latency_diff_ms: float
+    p95_latency_diff_ms: float
+    latency_reduction_pct: float
+    estimated_cost_diff: float
+    cost_reduction_pct: float
+    token_diff: int
+    validation_rate_diff_pct: float
+    faster_mode: Literal["routed", "non_routed", "tie"]
+
+
+class BenchmarkRunResponse(BaseModel):
+    id: int
+    name: str
+    mode: str
+    provider_mode: str
+    requested_requests: int
+    non_routed_model: str
+    use_cache: bool
+    routed_summary: BenchmarkModeMetrics | None = None
+    non_routed_summary: BenchmarkModeMetrics | None = None
+    comparison: BenchmarkComparison | None = None
+    results: list[BenchmarkRequestResult] = Field(default_factory=list)
+    created_at: str
+
+
+class BenchmarkAggregatedMetrics(BaseModel):
+    total_runs: int
+    total_requests_executed: int
+    real_gemini_requests: int
+    mock_requests: int
+    routed_metrics: BenchmarkModeMetrics | None = None
+    non_routed_metrics: BenchmarkModeMetrics | None = None
+    routed_vs_non_routed: BenchmarkComparison | None = None
+    cost_disclaimer: str = (
+        "Estimated API cost computed from token counts and configured model pricing; not actual provider billing."
+    )
+
+
+class BenchmarkCompareResponse(BaseModel):
+    source: Literal["run", "aggregated"]
+    run_id: int | None = None
+    run_name: str | None = None
+    routed: BenchmarkModeMetrics | None = None
+    non_routed: BenchmarkModeMetrics | None = None
+    comparison: BenchmarkComparison | None = None
+    cost_disclaimer: str = (
+        "Estimated API cost computed from token counts and configured model pricing; not actual provider billing."
+    )

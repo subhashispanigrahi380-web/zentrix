@@ -21,6 +21,10 @@ from app.prompts import (
 )
 from app.providers import GeminiProvider, MockProvider, ProviderError
 from app.schemas import (
+    BenchmarkAggregatedMetrics,
+    BenchmarkCompareResponse,
+    BenchmarkRunResponse,
+    BenchmarkStartRequest,
     DashboardStatsResponse,
     ExperimentRequest,
     ExperimentResponse,
@@ -37,12 +41,17 @@ from app.schemas import (
 )
 from app.services import (
     REGRESSION_TEST_CASES,
+    compare_benchmark_routing,
     generate_structured,
+    get_benchmark_aggregated_metrics,
+    get_benchmark_run,
     get_dashboard_stats,
+    list_benchmark_runs,
     list_experiments,
     list_regression_runs,
     response_cache,
     route_model,
+    run_benchmark,
     run_experiment,
     run_regression_suite,
 )
@@ -240,3 +249,44 @@ def cache_stats() -> dict[str, Any]:
 def clear_cache() -> dict[str, str]:
     response_cache.clear()
     return {"status": "cleared"}
+
+
+# ---------------------------------------------------------------------------
+# Benchmarking Endpoints
+# ---------------------------------------------------------------------------
+
+
+@router.post("/benchmarks/run", response_model=BenchmarkRunResponse, status_code=201)
+def start_benchmark_run(request: BenchmarkStartRequest) -> BenchmarkRunResponse:
+    try:
+        return run_benchmark(request)
+    except ValueError as exc:
+        detail = str(exc)
+        status_code = 400 if "GEMINI_API_KEY" in detail else 404
+        raise HTTPException(status_code=status_code, detail=detail) from exc
+
+
+@router.get("/benchmarks", response_model=list[BenchmarkRunResponse])
+def get_benchmark_history() -> list[BenchmarkRunResponse]:
+    return list_benchmark_runs()
+
+
+@router.get("/benchmarks/metrics", response_model=BenchmarkAggregatedMetrics)
+def get_benchmark_metrics() -> BenchmarkAggregatedMetrics:
+    return get_benchmark_aggregated_metrics()
+
+
+@router.get("/benchmarks/compare", response_model=BenchmarkCompareResponse)
+def get_benchmark_comparison(run_id: int | None = None) -> BenchmarkCompareResponse:
+    try:
+        return compare_benchmark_routing(run_id=run_id)
+    except ValueError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+
+
+@router.get("/benchmarks/{run_id}", response_model=BenchmarkRunResponse)
+def get_benchmark_details(run_id: int) -> BenchmarkRunResponse:
+    run = get_benchmark_run(run_id)
+    if run is None:
+        raise HTTPException(status_code=404, detail=f"Benchmark run {run_id} not found.")
+    return run

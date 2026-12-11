@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import math
 import os
 import re
 import threading
@@ -22,6 +23,13 @@ from app.providers import (
     estimate_cost,
 )
 from app.schemas import (
+    BenchmarkAggregatedMetrics,
+    BenchmarkCompareResponse,
+    BenchmarkComparison,
+    BenchmarkModeMetrics,
+    BenchmarkRequestResult,
+    BenchmarkRunResponse,
+    BenchmarkStartRequest,
     DashboardActivityItem,
     DashboardStatsResponse,
     ExperimentRequest,
@@ -409,6 +417,7 @@ def generate_structured(
     mock_provider: MockProvider | None = None,
     cache: TTLCache | None = None,
     timeout: float | None = None,
+    record_in_generations: bool = True,
 ) -> GenerateResponse:
     """Execute prompt rendering, routing, caching, retries, fallback, validation, and 1-shot repair."""
     gemini = gemini_provider or GeminiProvider()
@@ -454,7 +463,10 @@ def generate_structured(
                 "estimated_cost": 0.0,
                 "retry_count": 0,
             }
-            gen_id, created_at = _save_generation(record, db_path=db_path)
+            if record_in_generations:
+                gen_id, created_at = _save_generation(record, db_path=db_path)
+            else:
+                gen_id, created_at = 0, ""
             return GenerateResponse(
                 id=gen_id,
                 task_type=record["task_type"],
@@ -579,7 +591,10 @@ def generate_structured(
         "latency_ms": total_latency_ms,
         "estimated_cost": total_cost,
     }
-    gen_id, created_at = _save_generation(record, db_path=db_path)
+    if record_in_generations:
+        gen_id, created_at = _save_generation(record, db_path=db_path)
+    else:
+        gen_id, created_at = 0, ""
 
     if request.use_cache and parsed_output is not None:
         active_cache.set(
@@ -916,3 +931,475 @@ def list_regression_runs(db_path: str | None = None) -> list[RegressionRunRespon
             )
             for r in rows
         ]
+
+
+# ---------------------------------------------------------------------------
+# Benchmarking Engine (Routing ON vs OFF, Latency Percentiles, Persistence)
+# ---------------------------------------------------------------------------
+
+
+def _percentile(sorted_values: list[float], pct: float) -> float:
+    """Compute linear-interpolated percentile from an already-sorted list of floats."""
+    if not sorted_values:
+        return 0.0
+    if len(sorted_values) == 1:
+        return round(sorted_values[0], 2)
+    rank = (len(sorted_values) - 1) * (pct / 100.0)
+    low = math.floor(rank)
+    high = math.ceil(rank)
+    if low == high:
+        return round(sorted_values[low], 2)
+    interpolated = sorted_values[low] + (sorted_values[high] - sorted_values[low]) * (rank - low)
+    return round(interpolated, 2)
+
+
+def _compute_mode_metrics(
+    routing_enabled: bool, items: list[BenchmarkRequestResult]
+) -> BenchmarkModeMetrics:
+    total = len(items)
+    if total == 0:
+        return BenchmarkModeMetrics(
+            routing_enabled=routing_enabled,
+            total_requests=0,
+            valid_count=0,
+            repaired_count=0,
+            failed_count=0,
+            validation_success_rate=0.0,
+            avg_latency_ms=0.0,
+            p50_latency_ms=0.0,
+            p95_latency_ms=0.0,
+            total_input_tokens=0,
+            total_output_tokens=0,
+            total_tokens=0,
+            total_estimated_cost=0.0,
+            cache_hit_count=0,
+            cache_hit_rate=0.0,
+            fallback_count=0,
+            fallback_rate=0.0,
+            retry_count=0,
+            total_retries=0,
+            retry_rate=0.0,
+            gemini_requests=0,
+            mock_requests=0,
+            measurement_source="mock",
+        )
+
+    latencies = sorted(r.latency_ms for r in items)
+    valid_count = sum(1 for r in items if r.validation_status == "valid")
+    repaired_count = sum(1 for r in items if r.validation_status == "repaired")
+    failed_count = sum(1 for r in items if r.validation_status == "failed")
+    success_count = valid_count + repaired_count
+
+    total_in = sum(r.input_tokens for r in items)
+    total_out = sum(r.output_tokens for r in items)
+    total_cost = round(sum(r.estimated_cost for r in items), 6)
+
+    cache_hit_count = sum(1 for r in items if r.cache_hit)
+    fallback_count = sum(1 for r in items if r.fallback_used)
+    retried_requests = sum(1 for r in items if r.retry_count > 0)
+    total_retries = sum(r.retry_count for r in items)
+
+    gemini_requests = sum(1 for r in items if not r.is_mock_measurement)
+    mock_requests = sum(1 for r in items if r.is_mock_measurement)
+    if gemini_requests > 0 and mock_requests > 0:
+        source = "mixed"
+    elif gemini_requests > 0:
+        source = "gemini"
+    else:
+        source = "mock"
+
+    return BenchmarkModeMetrics(
+        routing_enabled=routing_enabled,
+        total_requests=total,
+        valid_count=valid_count,
+        repaired_count=repaired_count,
+        failed_count=failed_count,
+        validation_success_rate=round((success_count / total) * 100, 1),
+        avg_latency_ms=round(sum(latencies) / total, 2),
+        p50_latency_ms=_percentile(latencies, 50.0),
+        p95_latency_ms=_percentile(latencies, 95.0),
+        total_input_tokens=total_in,
+        total_output_tokens=total_out,
+        total_tokens=total_in + total_out,
+        total_estimated_cost=total_cost,
+        cache_hit_count=cache_hit_count,
+        cache_hit_rate=round((cache_hit_count / total) * 100, 1),
+        fallback_count=fallback_count,
+        fallback_rate=round((fallback_count / total) * 100, 1),
+        retry_count=retried_requests,
+        total_retries=total_retries,
+        retry_rate=round((retried_requests / total) * 100, 1),
+        gemini_requests=gemini_requests,
+        mock_requests=mock_requests,
+        measurement_source=source,  # type: ignore[arg-type]
+    )
+
+
+def _compute_benchmark_comparison(
+    routed: BenchmarkModeMetrics, non_routed: BenchmarkModeMetrics
+) -> BenchmarkComparison:
+    avg_diff = round(routed.avg_latency_ms - non_routed.avg_latency_ms, 2)
+    p50_diff = round(routed.p50_latency_ms - non_routed.p50_latency_ms, 2)
+    p95_diff = round(routed.p95_latency_ms - non_routed.p95_latency_ms, 2)
+    cost_diff = round(routed.total_estimated_cost - non_routed.total_estimated_cost, 6)
+
+    latency_reduction = (
+        round(((non_routed.avg_latency_ms - routed.avg_latency_ms) / non_routed.avg_latency_ms) * 100, 1)
+        if non_routed.avg_latency_ms > 0
+        else 0.0
+    )
+    cost_reduction = (
+        round(
+            ((non_routed.total_estimated_cost - routed.total_estimated_cost) / non_routed.total_estimated_cost)
+            * 100,
+            1,
+        )
+        if non_routed.total_estimated_cost > 0
+        else 0.0
+    )
+
+    if routed.avg_latency_ms < non_routed.avg_latency_ms:
+        faster = "routed"
+    elif non_routed.avg_latency_ms < routed.avg_latency_ms:
+        faster = "non_routed"
+    else:
+        faster = "tie"
+
+    return BenchmarkComparison(
+        avg_latency_diff_ms=avg_diff,
+        p50_latency_diff_ms=p50_diff,
+        p95_latency_diff_ms=p95_diff,
+        latency_reduction_pct=latency_reduction,
+        estimated_cost_diff=cost_diff,
+        cost_reduction_pct=cost_reduction,
+        token_diff=routed.total_tokens - non_routed.total_tokens,
+        validation_rate_diff_pct=round(
+            routed.validation_success_rate - non_routed.validation_success_rate, 1
+        ),
+        faster_mode=faster,  # type: ignore[arg-type]
+    )
+
+
+def _row_to_benchmark_result(row: Any) -> BenchmarkRequestResult:
+    return BenchmarkRequestResult(
+        id=row["id"],
+        benchmark_run_id=row["benchmark_run_id"],
+        request_index=row["request_index"],
+        routing_enabled=bool(row["routing_enabled"]),
+        case_id=row["case_id"],
+        task_type=row["task_type"],
+        provider=row["provider"],
+        model=row["model"],
+        is_mock_measurement=bool(row["is_mock_measurement"]),
+        validation_status=row["validation_status"],
+        validation_error=row["validation_error"],
+        repaired=bool(row["repaired"]),
+        retry_count=row["retry_count"],
+        fallback_used=bool(row["fallback_used"]),
+        cache_hit=bool(row["cache_hit"]),
+        input_tokens=row["input_tokens"],
+        output_tokens=row["output_tokens"],
+        latency_ms=row["latency_ms"],
+        estimated_cost=row["estimated_cost"],
+        created_at=_format_ts(row["created_at"]),
+    )
+
+
+def _row_to_benchmark_run(
+    row: Any, results: list[BenchmarkRequestResult] | None = None
+) -> BenchmarkRunResponse:
+    routed_raw = json.loads(row["routed_summary_json"]) if row["routed_summary_json"] else None
+    non_routed_raw = (
+        json.loads(row["non_routed_summary_json"]) if row["non_routed_summary_json"] else None
+    )
+    comp_raw = json.loads(row["comparison_json"]) if row["comparison_json"] else None
+    return BenchmarkRunResponse(
+        id=row["id"],
+        name=row["name"],
+        mode=row["mode"],
+        provider_mode=row["provider_mode"],
+        requested_requests=row["requested_requests"],
+        non_routed_model=row["non_routed_model"],
+        use_cache=bool(row["use_cache"]),
+        routed_summary=BenchmarkModeMetrics(**routed_raw) if routed_raw else None,
+        non_routed_summary=BenchmarkModeMetrics(**non_routed_raw) if non_routed_raw else None,
+        comparison=BenchmarkComparison(**comp_raw) if comp_raw else None,
+        results=results if results is not None else [],
+        created_at=_format_ts(row["created_at"]),
+    )
+
+
+def run_benchmark(
+    request: BenchmarkStartRequest,
+    *,
+    db_path: str | None = None,
+    gemini_provider: GeminiProvider | None = None,
+    mock_provider: MockProvider | None = None,
+    timeout: float | None = None,
+) -> BenchmarkRunResponse:
+    """Execute identical test cases with model routing ON and/or OFF and persist results."""
+    real_gemini = gemini_provider or GeminiProvider()
+    mock = mock_provider or MockProvider()
+
+    if request.provider_mode == "gemini" and not real_gemini.is_configured():
+        raise ValueError("GEMINI_API_KEY is not configured for Gemini benchmarking.")
+
+    if request.prompt_version_id is not None:
+        pv = get_prompt_version(request.prompt_version_id, db_path=db_path)
+        if pv is None:
+            raise ValueError(f"Prompt version {request.prompt_version_id} not found.")
+
+    use_gemini = request.provider_mode == "gemini" or (
+        request.provider_mode == "auto" and real_gemini.is_configured()
+    )
+    effective_gemini = real_gemini if use_gemini else GeminiProvider(api_key="")
+
+    non_routed_model = request.non_routed_model
+    if not non_routed_model:
+        non_routed_model = (
+            os.getenv("GEMINI_QUALITY_MODEL", "gemini-3.1-flash-lite")
+            if use_gemini
+            else "mock-pro"
+        )
+
+    cases = [
+        REGRESSION_TEST_CASES[i % len(REGRESSION_TEST_CASES)]
+        for i in range(request.num_requests)
+    ]
+
+    modes_to_run: list[bool] = (
+        [True, False]
+        if request.routing_mode == "compare"
+        else ([True] if request.routing_mode == "routed" else [False])
+    )
+
+    collected_raw: dict[bool, list[dict[str, Any]]] = {True: [], False: []}
+
+    for routing_enabled in modes_to_run:
+        mode_cache = TTLCache(default_ttl_seconds=300)
+        target_model = "auto" if routing_enabled else non_routed_model
+        for idx, case in enumerate(cases, start=1):
+            gen = generate_structured(
+                GenerateRequest(
+                    instructions=case["instructions"],
+                    task_type=case["task_type"],
+                    model=target_model,
+                    prompt_version_id=request.prompt_version_id,
+                    variables=case.get("variables", {}),
+                    use_cache=request.use_cache,
+                ),
+                db_path=db_path,
+                gemini_provider=effective_gemini,
+                mock_provider=mock,
+                cache=mode_cache,
+                timeout=timeout,
+                record_in_generations=False,
+            )
+            collected_raw[routing_enabled].append(
+                {
+                    "request_index": idx,
+                    "routing_enabled": routing_enabled,
+                    "case_id": case["case_id"],
+                    "task_type": gen.task_type,
+                    "provider": gen.provider,
+                    "model": gen.model,
+                    "is_mock_measurement": gen.provider == "mock",
+                    "validation_status": gen.validation_status,
+                    "validation_error": gen.validation_error,
+                    "repaired": gen.repaired,
+                    "retry_count": gen.retry_count,
+                    "fallback_used": gen.fallback_used,
+                    "cache_hit": gen.cache_hit,
+                    "input_tokens": gen.input_tokens,
+                    "output_tokens": gen.output_tokens,
+                    "latency_ms": gen.latency_ms,
+                    "estimated_cost": gen.estimated_cost,
+                }
+            )
+
+    def _to_temp_results(raw_list: list[dict[str, Any]]) -> list[BenchmarkRequestResult]:
+        return [
+            BenchmarkRequestResult(id=0, benchmark_run_id=0, created_at="", **item)
+            for item in raw_list
+        ]
+
+    routed_summary = (
+        _compute_mode_metrics(True, _to_temp_results(collected_raw[True]))
+        if True in modes_to_run
+        else None
+    )
+    non_routed_summary = (
+        _compute_mode_metrics(False, _to_temp_results(collected_raw[False]))
+        if False in modes_to_run
+        else None
+    )
+    comparison = (
+        _compute_benchmark_comparison(routed_summary, non_routed_summary)
+        if routed_summary is not None and non_routed_summary is not None
+        else None
+    )
+
+    with get_connection(db_path) as conn:
+        cursor = conn.execute(
+            """
+            INSERT INTO benchmark_runs (
+                name, mode, provider_mode, requested_requests, non_routed_model,
+                use_cache, routed_summary_json, non_routed_summary_json, comparison_json
+            )
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+            """,
+            (
+                request.name.strip(),
+                request.routing_mode,
+                request.provider_mode,
+                request.num_requests,
+                non_routed_model,
+                int(request.use_cache),
+                routed_summary.model_dump_json() if routed_summary else None,
+                non_routed_summary.model_dump_json() if non_routed_summary else None,
+                comparison.model_dump_json() if comparison else None,
+            ),
+        )
+        run_id = int(cursor.lastrowid)
+
+        for routing_enabled in modes_to_run:
+            for item in collected_raw[routing_enabled]:
+                conn.execute(
+                    """
+                    INSERT INTO benchmark_results (
+                        benchmark_run_id, request_index, routing_enabled, case_id,
+                        task_type, provider, model, is_mock_measurement,
+                        validation_status, validation_error, repaired,
+                        retry_count, fallback_used, cache_hit,
+                        input_tokens, output_tokens, latency_ms, estimated_cost
+                    )
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    """,
+                    (
+                        run_id,
+                        item["request_index"],
+                        int(item["routing_enabled"]),
+                        item["case_id"],
+                        item["task_type"],
+                        item["provider"],
+                        item["model"],
+                        int(item["is_mock_measurement"]),
+                        item["validation_status"],
+                        item["validation_error"],
+                        int(item["repaired"]),
+                        item["retry_count"],
+                        int(item["fallback_used"]),
+                        int(item["cache_hit"]),
+                        item["input_tokens"],
+                        item["output_tokens"],
+                        item["latency_ms"],
+                        item["estimated_cost"],
+                    ),
+                )
+
+    loaded = get_benchmark_run(run_id, db_path=db_path)
+    assert loaded is not None
+    return loaded
+
+
+def list_benchmark_runs(db_path: str | None = None) -> list[BenchmarkRunResponse]:
+    """Retrieve historical benchmark runs ordered newest first."""
+    with get_connection(db_path) as conn:
+        rows = conn.execute("SELECT * FROM benchmark_runs ORDER BY id DESC LIMIT 20").fetchall()
+        return [_row_to_benchmark_run(r) for r in rows]
+
+
+def get_benchmark_run(run_id: int, db_path: str | None = None) -> BenchmarkRunResponse | None:
+    """Retrieve a single benchmark run and all persisted individual request results."""
+    with get_connection(db_path) as conn:
+        run_row = conn.execute("SELECT * FROM benchmark_runs WHERE id = ?", (run_id,)).fetchone()
+        if run_row is None:
+            return None
+        res_rows = conn.execute(
+            """
+            SELECT * FROM benchmark_results
+            WHERE benchmark_run_id = ?
+            ORDER BY routing_enabled DESC, request_index ASC, id ASC
+            """,
+            (run_id,),
+        ).fetchall()
+        results = [_row_to_benchmark_result(r) for r in res_rows]
+        return _row_to_benchmark_run(run_row, results=results)
+
+
+def get_benchmark_aggregated_metrics(db_path: str | None = None) -> BenchmarkAggregatedMetrics:
+    """Aggregate metrics across all persisted benchmark executions."""
+    with get_connection(db_path) as conn:
+        total_runs = int(conn.execute("SELECT COUNT(*) AS cnt FROM benchmark_runs").fetchone()["cnt"])
+        res_rows = conn.execute("SELECT * FROM benchmark_results ORDER BY id ASC").fetchall()
+
+    results = [_row_to_benchmark_result(r) for r in res_rows]
+    routed_items = [r for r in results if r.routing_enabled]
+    non_routed_items = [r for r in results if not r.routing_enabled]
+
+    routed_metrics = _compute_mode_metrics(True, routed_items) if routed_items else None
+    non_routed_metrics = (
+        _compute_mode_metrics(False, non_routed_items) if non_routed_items else None
+    )
+    comparison = (
+        _compute_benchmark_comparison(routed_metrics, non_routed_metrics)
+        if routed_metrics is not None and non_routed_metrics is not None
+        else None
+    )
+
+    return BenchmarkAggregatedMetrics(
+        total_runs=total_runs,
+        total_requests_executed=len(results),
+        real_gemini_requests=sum(1 for r in results if not r.is_mock_measurement),
+        mock_requests=sum(1 for r in results if r.is_mock_measurement),
+        routed_metrics=routed_metrics,
+        non_routed_metrics=non_routed_metrics,
+        routed_vs_non_routed=comparison,
+    )
+
+
+def compare_benchmark_routing(
+    run_id: int | None = None, db_path: str | None = None
+) -> BenchmarkCompareResponse:
+    """Compare routing ON vs OFF for a specific benchmark run or aggregated history."""
+    if run_id is not None:
+        run = get_benchmark_run(run_id, db_path=db_path)
+        if run is None:
+            raise ValueError(f"Benchmark run {run_id} not found.")
+        return BenchmarkCompareResponse(
+            source="run",
+            run_id=run.id,
+            run_name=run.name,
+            routed=run.routed_summary,
+            non_routed=run.non_routed_summary,
+            comparison=run.comparison,
+        )
+
+    with get_connection(db_path) as conn:
+        latest_compare = conn.execute(
+            """
+            SELECT * FROM benchmark_runs
+            WHERE mode = 'compare'
+            ORDER BY id DESC
+            LIMIT 1
+            """
+        ).fetchone()
+
+    if latest_compare is not None:
+        run = _row_to_benchmark_run(latest_compare)
+        return BenchmarkCompareResponse(
+            source="run",
+            run_id=run.id,
+            run_name=run.name,
+            routed=run.routed_summary,
+            non_routed=run.non_routed_summary,
+            comparison=run.comparison,
+        )
+
+    agg = get_benchmark_aggregated_metrics(db_path=db_path)
+    return BenchmarkCompareResponse(
+        source="aggregated",
+        routed=agg.routed_metrics,
+        non_routed=agg.non_routed_metrics,
+        comparison=agg.routed_vs_non_routed,
+    )

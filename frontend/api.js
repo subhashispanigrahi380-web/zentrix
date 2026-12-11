@@ -117,4 +117,15 @@ export const api = {
       method: "POST",
       body: JSON.stringify(payload),
     }),
+
+  runBenchmark: (payload) =>
+    request("/api/benchmarks/run", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
+  getBenchmarks: () => request("/api/benchmarks"),
+  getBenchmarkById: (runId) => request(`/api/benchmarks/${runId}`),
+  compareBenchmarks: (runId = null) =>
+    request(runId ? `/api/benchmarks/compare?run_id=${runId}` : "/api/benchmarks/compare"),
+  getBenchmarkMetrics: () => request("/api/benchmarks/metrics"),
 };
